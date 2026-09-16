@@ -5,7 +5,7 @@ use gpui_kit::{px, size, App, AppContext, Bounds, TaskExt as _, WindowBounds, Wi
 
 use crate::{
     app::LumiaApp, custom_icons::CustomAssets, large_image::large_image_cache_dir,
-    reqwest_client::ReqwestClient, single_instance, util::cleanup_large_image_cache, Quit,
+    reqwest_client::ReqwestClient, single_instance, util::cleanup_large_image_cache, Quit, APP_ID,
     APP_TITLE,
 };
 
@@ -59,6 +59,9 @@ pub(crate) fn open_viewer_window(initial_path: Option<PathBuf>, cx: &mut App) {
                 title: Some(APP_TITLE.into()),
                 ..Default::default()
             }),
+            // Compositors match window rules and resolve the app icon through
+            // this identifier, so it must match the `lumia.desktop` file name.
+            app_id: Some(APP_ID.into()),
             ..Default::default()
         },
         cx,

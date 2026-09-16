@@ -112,6 +112,10 @@ pub(crate) const EDIT_MENU_ITEM_HEIGHT: f32 = 30.0;
 /// "unavailable" note, used to size its hover keep-open zone.
 pub(crate) const EDIT_MENU_HEIGHT: f32 = 16.0 + 3.0 * EDIT_MENU_ITEM_HEIGHT;
 pub(crate) const APP_TITLE: &str = "Lumia";
+/// Wayland `app_id` / X11 `WM_CLASS` for the viewer window. Kept in sync with
+/// the `lumia.desktop` entry so compositors can match window rules and resolve
+/// the application icon.
+pub(crate) const APP_ID: &str = "lumia";
 
 #[derive(Action, Clone, PartialEq, Eq, Deserialize)]
 #[action(namespace = lumia, no_json)]
