@@ -18,7 +18,7 @@ resolver = "2"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/iFence/lumia"
-rust-version = "1.97"
+rust-version = "1.100"
 
 [workspace.dependencies]
 anyhow = "1.0.95"
@@ -26,9 +26,10 @@ async-channel = "2.5"
 base64 = "0.22"
 chrono = "0.4"
 dirs = "6.0"
-gpui-kit = "0.11.0"
-http_client = { package = "gpui-pre-http-client", version = "=0.3.14" }
-reqwest_client = { package = "gpui-pre-reqwest-client", version = "=0.3.14" }
+gpui-kit = "1.0.0"
+http_client = { package = "gpui_http_client", version = "=0.3.0" }
+reqwest = { version = "0.13.5", default-features = false, features = ["http2", "rustls", "socks", "stream"] }
+tokio = { version = "1", features = ["rt-multi-thread"] }
 ring = "0.17"
 libloading = "0.8.9"
 futures = "0.3"

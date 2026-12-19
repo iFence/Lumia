@@ -52,6 +52,7 @@ mod preview_cache;
 mod professional_decode;
 mod professional_preview;
 mod render;
+mod reqwest_client;
 mod settings_about;
 mod settings_association_formats;
 mod settings_associations;

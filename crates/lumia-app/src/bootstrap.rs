@@ -1,12 +1,12 @@
 use std::{path::PathBuf, sync::Arc, thread};
 
 use async_channel;
-use gpui_kit::{px, size, App, AppContext, Bounds, WindowBounds, WindowOptions};
-use reqwest_client::ReqwestClient;
+use gpui_kit::{px, size, App, AppContext, Bounds, TaskExt as _, WindowBounds, WindowOptions};
 
 use crate::{
-    app::LumiaApp, custom_icons::CustomAssets, large_image::large_image_cache_dir, single_instance,
-    util::cleanup_large_image_cache, Quit, APP_TITLE,
+    app::LumiaApp, custom_icons::CustomAssets, large_image::large_image_cache_dir,
+    reqwest_client::ReqwestClient, single_instance, util::cleanup_large_image_cache, Quit,
+    APP_TITLE,
 };
 
 const LARGE_IMAGE_DISK_CACHE_BYTES: u64 = 8 * 1024 * 1024 * 1024;
@@ -76,7 +76,7 @@ pub(crate) fn open_viewer_window(initial_path: Option<PathBuf>, cx: &mut App) {
             view
         },
     )
-    .expect("failed to open Lumia window");
+    .detach_and_log_err(cx);
     cx.activate(true);
 }
 
