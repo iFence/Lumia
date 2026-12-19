@@ -3,8 +3,45 @@
   "name": "Lumia Sample Plugin",
   "version": "0.1.0",
   "entry": "lumia-plugin-sample",
-  "capabilities": ["probe"],
-  "permissions": ["read_input_path", "write_temporary_output"],
+  "capabilities": ["probe", "image_operations"],
+  "permissions": [
+    "read_input_path",
+    "write_temporary_output",
+    "read_job_input",
+    "write_job_workspace"
+  ],
   "supported_inputs": ["image/png", "image/jpeg"],
-  "supported_outputs": ["image/png"]
+  "supported_outputs": ["image/png", "image/jpeg"],
+  "operations": [
+    {
+      "id": "lumia.sample.copy",
+      "version": 1,
+      "title": {
+        "fallback": "Copy image"
+      },
+      "description": {
+        "fallback": "Copy an image into the host-owned job workspace."
+      },
+      "inputs": [
+        {
+          "role": "source",
+          "media_types": ["image/*"],
+          "required": true
+        }
+      ],
+      "outputs": [
+        {
+          "role": "result",
+          "media_types": ["image/*"],
+          "required": true
+        }
+      ],
+      "supports_preview": true,
+      "cancellable": false,
+      "required_permissions": [
+        "read_job_input",
+        "write_job_workspace"
+      ]
+    }
+  ]
 }

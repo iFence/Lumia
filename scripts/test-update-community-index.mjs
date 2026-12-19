@@ -5,7 +5,11 @@
 
 import { readFile } from "node:fs/promises";
 
-import { parseAssetName, updateIndex } from "./update-community-index.mjs";
+import {
+  PLUGIN_API_VERSION,
+  parseAssetName,
+  updateIndex,
+} from "./update-community-index.mjs";
 
 async function readManifest(id) {
   const directory = id === "lumia.annotation" ? "lumia-plugin-annotation" : "lumia-plugin-raw";
@@ -61,7 +65,10 @@ assert(
   annotation.versions[0].install_directory === "lumia-plugin-annotation",
   "install_directory matches the manifest",
 );
-assert(annotation.versions[0].plugin_api_version === 3, "plugin API version is 3");
+assert(
+  annotation.versions[0].plugin_api_version === PLUGIN_API_VERSION,
+  "plugin API version matches the host protocol",
+);
 assert(
   annotation.permissions.length === 0 && annotation.permissions instanceof Array,
   "permissions read from manifest",

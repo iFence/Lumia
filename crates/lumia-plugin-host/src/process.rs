@@ -8,8 +8,11 @@ use std::thread;
 use std::time::Duration;
 
 use lumia_plugin_api::{
-    EmptyResult, InitializeParams, InitializeResult, JsonRpcRequest, JsonRpcResponse,
-    PluginCapability, PluginManifest, PluginPermission, RpcId, JSON_RPC_VERSION, PROTOCOL_VERSION,
+    EmptyResult, InitializeParams, InitializeResult, JobCancelParams, JobCancelResult, JobRequest,
+    JobStartResult, JobStatusParams, JobStatusResult, JsonRpcRequest, JsonRpcResponse,
+    OperationsResult, PluginCapability, PluginManifest, PluginPermission, RpcId, JOB_CANCEL_METHOD,
+    JOB_START_METHOD, JOB_STATUS_METHOD, JSON_RPC_VERSION, MIN_SUPPORTED_PROTOCOL_VERSION,
+    PLUGIN_OPERATIONS_METHOD, PROTOCOL_VERSION,
 };
 use serde::{de::DeserializeOwned, Serialize};
 
@@ -27,6 +30,7 @@ pub struct PluginProcess {
     stdin: ChildStdin,
     responses: Receiver<std::io::Result<String>>,
     next_id: u64,
+    negotiated_protocol_version: Option<u32>,
 }
 
 impl PluginProcess {
@@ -65,6 +69,7 @@ impl PluginProcess {
             stdin,
             responses,
             next_id: 1,
+            negotiated_protocol_version: None,
         })
     }
 
@@ -79,6 +84,8 @@ impl PluginProcess {
     pub fn initialize_for(&mut self, expected: &PluginManifest) -> Result<InitializeResult> {
         let result = self.initialize()?;
         validate_initialize(expected, &result)?;
+        crate::validate_operations_manifest(&result.manifest)?;
+        self.negotiated_protocol_version = Some(result.protocol_version);
         Ok(result)
     }
 
@@ -165,6 +172,42 @@ impl PluginProcess {
                 Err(PluginHostError::Deserialize(error))
             }
         }
+    }
+
+    pub fn operations(&mut self) -> Result<OperationsResult> {
+        self.request_with_timeout(
+            PLUGIN_OPERATIONS_METHOD,
+            EmptyResult::default(),
+            CONTROL_RESPONSE_TIMEOUT,
+        )
+    }
+
+    pub fn negotiated_protocol_version(&self) -> Option<u32> {
+        self.negotiated_protocol_version
+    }
+
+    pub fn start_job(&mut self, request: &JobRequest) -> Result<JobStartResult> {
+        self.request_with_timeout(JOB_START_METHOD, request, CONTROL_RESPONSE_TIMEOUT)
+    }
+
+    pub fn job_status(&mut self, job_id: &str) -> Result<JobStatusResult> {
+        self.request_with_timeout(
+            JOB_STATUS_METHOD,
+            JobStatusParams {
+                job_id: job_id.to_string(),
+            },
+            CONTROL_RESPONSE_TIMEOUT,
+        )
+    }
+
+    pub fn cancel_job(&mut self, job_id: &str) -> Result<JobCancelResult> {
+        self.request_with_timeout(
+            JOB_CANCEL_METHOD,
+            JobCancelParams {
+                job_id: job_id.to_string(),
+            },
+            CONTROL_RESPONSE_TIMEOUT,
+        )
     }
 
     pub fn child_id(&self) -> u32 {
@@ -266,11 +309,16 @@ fn read_bounded_line(
 }
 
 pub fn validate_initialize(expected: &PluginManifest, result: &InitializeResult) -> Result<()> {
-    if result.protocol_version != PROTOCOL_VERSION {
+    if !(MIN_SUPPORTED_PROTOCOL_VERSION..=PROTOCOL_VERSION).contains(&result.protocol_version) {
         return Err(PluginHostError::ProtocolMismatch {
             expected: PROTOCOL_VERSION,
             actual: result.protocol_version,
         });
+    }
+    if !result.manifest.operations.is_empty() && result.protocol_version < 4 {
+        return Err(PluginHostError::InvalidManifest(
+            "image operations require protocol version 4".into(),
+        ));
     }
     if result.manifest.id != expected.id {
         return Err(PluginHostError::PluginIdMismatch {
@@ -282,6 +330,11 @@ pub fn validate_initialize(expected: &PluginManifest, result: &InitializeResult)
         if !result.manifest.capabilities.contains(capability) {
             return Err(PluginHostError::MissingCapability(*capability));
         }
+    }
+    if result.manifest.operations != expected.operations {
+        return Err(PluginHostError::InvalidManifest(
+            "initialized operations differ from the installed manifest".into(),
+        ));
     }
     Ok(())
 }
@@ -362,6 +415,7 @@ mod tests {
             supported_inputs: vec!["image/vnd.adobe.photoshop".to_string()],
             supported_extensions: vec!["psd".to_string(), "psb".to_string()],
             supported_outputs: vec!["image/png".to_string()],
+            operations: Vec::new(),
             contributions: Default::default(),
             assets: Vec::new(),
         }
@@ -376,6 +430,17 @@ mod tests {
         };
 
         assert!(validate_initialize(&expected, &result).is_err());
+    }
+
+    #[test]
+    fn protocol_v3_plugins_remain_compatible_for_decoder_and_ui_features() {
+        let expected = manifest();
+        let result = InitializeResult {
+            protocol_version: 3,
+            manifest: expected.clone(),
+        };
+
+        validate_initialize(&expected, &result).unwrap();
     }
 
     #[test]

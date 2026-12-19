@@ -349,6 +349,7 @@ mod tests {
             supported_inputs: vec!["image/x-camera-raw".into()],
             supported_extensions: vec!["dng".into()],
             supported_outputs: vec!["image/png".into()],
+            operations: Vec::new(),
             contributions: Default::default(),
             assets: Vec::new(),
         }

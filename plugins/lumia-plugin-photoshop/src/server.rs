@@ -108,6 +108,7 @@ pub(crate) fn manifest() -> PluginManifest {
         supported_inputs: vec!["image/vnd.adobe.photoshop".to_string()],
         supported_extensions: vec!["psd".to_string(), "psb".to_string()],
         supported_outputs: vec!["image/png".to_string()],
+        operations: Vec::new(),
         contributions: Default::default(),
         assets: Vec::new(),
     }

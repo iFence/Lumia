@@ -303,6 +303,8 @@ pub(crate) fn permission_summary(
         .map(|permission| match permission {
             PluginPermission::ReadInputPath => "read_input_path".into(),
             PluginPermission::WriteTemporaryOutput => "write_temporary_output".into(),
+            PluginPermission::ReadJobInput => "read_job_input".into(),
+            PluginPermission::WriteJobWorkspace => "write_job_workspace".into(),
             PluginPermission::Network => "network".into(),
             PluginPermission::ReadConfigSecret(name) => format!("read_config_secret:{name}"),
         })

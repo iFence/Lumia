@@ -28,7 +28,15 @@ const LUMA_REPO = "lumia";
 const INDEX_OWNER = "iFence";
 const INDEX_REPO = "awesome-lumia-plugin";
 const INDEX_PATH = "plugins.json";
-const PLUGIN_API_VERSION = 3;
+const protocolSource = await readFile(
+  new URL("../crates/lumia-plugin-api/src/rpc.rs", import.meta.url),
+  "utf8",
+);
+const protocolMatch = protocolSource.match(/PROTOCOL_VERSION:\s*u32\s*=\s*(\d+)/);
+if (!protocolMatch) {
+  throw new Error("cannot read PROTOCOL_VERSION from lumia-plugin-api");
+}
+export const PLUGIN_API_VERSION = Number(protocolMatch[1]);
 
 const INSTALL_DIRECTORIES = {
   "lumia.annotation": "lumia-plugin-annotation",

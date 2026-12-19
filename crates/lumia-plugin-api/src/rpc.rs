@@ -2,7 +2,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub const JSON_RPC_VERSION: &str = "2.0";
-pub const PROTOCOL_VERSION: u32 = 3;
+pub const PROTOCOL_VERSION: u32 = 4;
+/// v3 remains accepted for decoder and declarative-UI plugins shipped before
+/// asynchronous image jobs were introduced.
+pub const MIN_SUPPORTED_PROTOCOL_VERSION: u32 = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -108,6 +111,11 @@ pub enum PluginErrorKind {
     ResourceLimit,
     DecodeFailed,
     Cancelled,
+    InvalidParameters,
+    UnsupportedOperation,
+    AuthenticationRequired,
+    QuotaExceeded,
+    ModelUnavailable,
     PluginUnavailable,
     ProtocolMismatch,
 }

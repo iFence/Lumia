@@ -101,6 +101,7 @@ pub(crate) fn manifest() -> PluginManifest {
         supported_inputs: vec!["image/jxl".to_string()],
         supported_extensions: vec!["jxl".to_string()],
         supported_outputs: vec!["image/png".to_string()],
+        operations: Vec::new(),
         contributions: Default::default(),
         assets: Vec::new(),
     }

@@ -449,6 +449,7 @@ mod tests {
             supported_inputs: vec!["image/x-test".into()],
             supported_extensions: vec!["tst".into()],
             supported_outputs: vec!["image/png".into()],
+            operations: Vec::new(),
             contributions: Default::default(),
             assets: Vec::new(),
         }

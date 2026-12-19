@@ -244,12 +244,18 @@ mod tests {
             "windows"
         };
         p.versions = vec![
-            version(other_os, "x86_64", "9.0.0", 3, "0.1.0"),
+            version(
+                other_os,
+                "x86_64",
+                "9.0.0",
+                lumia_plugin_api::PROTOCOL_VERSION,
+                "0.1.0",
+            ),
             version(
                 current_target_os(),
                 current_target_arch(),
                 "0.5.0",
-                3,
+                lumia_plugin_api::PROTOCOL_VERSION,
                 "0.1.0",
             ),
         ];
@@ -272,7 +278,7 @@ mod tests {
                 current_target_os(),
                 current_target_arch(),
                 "1.0.0",
-                3,
+                lumia_plugin_api::PROTOCOL_VERSION,
                 "0.1.0",
             ),
         ];
@@ -303,11 +309,33 @@ mod tests {
     #[test]
     fn compat_rejects_wrong_api_version_and_newer_minimum() {
         assert!(!is_compatible(
-            &version("windows", "x86_64", "1.0.0", 3, "9.0.0"),
+            &version(
+                "windows",
+                "x86_64",
+                "1.0.0",
+                lumia_plugin_api::PROTOCOL_VERSION + 1,
+                "0.1.0",
+            ),
+            &Version::new(0, 2, 1)
+        ));
+        assert!(!is_compatible(
+            &version(
+                "windows",
+                "x86_64",
+                "1.0.0",
+                lumia_plugin_api::PROTOCOL_VERSION,
+                "9.0.0",
+            ),
             &Version::new(0, 2, 1)
         ));
         assert!(is_compatible(
-            &version("windows", "x86_64", "1.0.0", 3, "0.1.0"),
+            &version(
+                "windows",
+                "x86_64",
+                "1.0.0",
+                lumia_plugin_api::PROTOCOL_VERSION,
+                "0.1.0",
+            ),
             &Version::new(0, 2, 1)
         ));
     }

@@ -230,6 +230,7 @@ fn manifest() -> PluginManifest {
             "image/jpeg".to_string(),
             "image/webp".to_string(),
         ],
+        operations: Vec::new(),
         contributions: PluginContributions {
             commands: vec![CommandContribution {
                 id: "annotation.open".to_string(),

@@ -108,6 +108,7 @@ pub(crate) fn manifest() -> PluginManifest {
             .map(str::to_string)
             .collect(),
         supported_outputs: vec!["image/png".to_string()],
+        operations: Vec::new(),
         contributions: Default::default(),
         assets: Vec::new(),
     }

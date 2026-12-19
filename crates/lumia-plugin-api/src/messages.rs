@@ -22,7 +22,7 @@ impl Default for InitializeParams {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InitializeResult {
     pub protocol_version: u32,
     pub manifest: PluginManifest,
@@ -104,45 +104,9 @@ pub struct DecodePreviewResult {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TransformParams {
-    pub input: ImagePath,
-    pub output_path: PathBuf,
-    pub operations: Vec<ImageOperation>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum ImageOperation {
-    Convert {
-        format: String,
-    },
-    Compress {
-        quality: u8,
-    },
-    Crop {
-        x: u32,
-        y: u32,
-        width: u32,
-        height: u32,
-    },
-    SuperResolution {
-        scale: u8,
-    },
-    CloudAi {
-        provider: String,
-        prompt: String,
-    },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImageOutput {
     pub path: PathBuf,
     pub media_type: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TaskCancelParams {
-    pub task_id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -363,18 +327,22 @@ mod tests {
             name: "Sample".to_string(),
             version: "0.1.0".to_string(),
             entry: "sample".into(),
-            capabilities: vec![PluginCapability::DecodePreview, PluginCapability::CloudAi],
+            capabilities: vec![
+                PluginCapability::DecodePreview,
+                PluginCapability::ImageOperations,
+            ],
             permissions: vec![super::super::manifest::PluginPermission::Network],
             supported_inputs: vec!["image/png".to_string()],
             supported_extensions: vec!["png".to_string()],
             supported_outputs: vec!["image/png".to_string()],
+            operations: Vec::new(),
             contributions: super::super::manifest::PluginContributions::default(),
             assets: Vec::new(),
         };
 
         let json = serde_json::to_string(&manifest).unwrap();
         assert!(json.contains("decode_preview"));
-        assert!(json.contains("cloud_ai"));
+        assert!(json.contains("image_operations"));
     }
 
     #[test]

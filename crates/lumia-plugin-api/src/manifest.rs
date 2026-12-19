@@ -2,7 +2,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+use super::PluginOperationDescriptor;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PluginManifest {
     pub id: String,
     pub name: String,
@@ -22,6 +24,10 @@ pub struct PluginManifest {
     pub supported_extensions: Vec<String>,
     #[serde(default)]
     pub supported_outputs: Vec<String>,
+    /// Versioned operations exposed by the job protocol. Vendor-specific
+    /// capabilities belong here instead of becoming host-owned enums.
+    #[serde(default)]
+    pub operations: Vec<PluginOperationDescriptor>,
     #[serde(default)]
     pub contributions: PluginContributions,
     #[serde(default)]
@@ -33,12 +39,7 @@ pub struct PluginManifest {
 pub enum PluginCapability {
     Probe,
     DecodePreview,
-    Transform,
-    ConvertFormat,
-    Compress,
-    Crop,
-    SuperResolution,
-    CloudAi,
+    ImageOperations,
     UiContributions,
     CanvasOverlay,
 }
@@ -48,6 +49,8 @@ pub enum PluginCapability {
 pub enum PluginPermission {
     ReadInputPath,
     WriteTemporaryOutput,
+    ReadJobInput,
+    WriteJobWorkspace,
     Network,
     ReadConfigSecret(String),
 }

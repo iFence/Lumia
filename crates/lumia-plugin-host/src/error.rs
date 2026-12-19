@@ -24,6 +24,8 @@ pub enum PluginHostError {
     ResponseTimeout { seconds: u64 },
     #[error("plugin request was cancelled")]
     Cancelled,
+    #[error("job exceeded its {seconds} second wall-time limit")]
+    JobTimeout { seconds: u64 },
     #[error("plugin returned json-rpc version {actual}, expected {expected}")]
     JsonRpcVersion {
         expected: &'static str,
@@ -41,6 +43,8 @@ pub enum PluginHostError {
     MissingPermission(PluginPermission),
     #[error("invalid plugin manifest: {0}")]
     InvalidManifest(String),
+    #[error("invalid plugin job: {0}")]
+    InvalidJob(String),
     #[error("invalid plugin UI model: {0}")]
     InvalidUiModel(String),
     #[error("plugin returned rpc error {code}: {message}")]

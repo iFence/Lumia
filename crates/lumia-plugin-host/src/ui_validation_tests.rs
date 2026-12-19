@@ -29,6 +29,7 @@ fn manifest() -> PluginManifest {
         supported_inputs: Vec::new(),
         supported_extensions: Vec::new(),
         supported_outputs: vec!["image/png".into()],
+        operations: Vec::new(),
         contributions: PluginContributions {
             commands: vec![CommandContribution {
                 id: "open".into(),
