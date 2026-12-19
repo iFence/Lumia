@@ -76,6 +76,8 @@ impl Default for ImageEditPolicy {
 
 #[derive(Debug, Error)]
 pub enum ImageEditError {
+    #[error("export destination would overwrite source image {0}")]
+    SourceOverwrite(PathBuf),
     #[error("crop rectangle is empty or outside the source image")]
     InvalidCrop,
     #[error("resize dimensions must be greater than zero")]
@@ -96,6 +98,26 @@ pub enum ImageEditError {
         #[source]
         source: image::ImageError,
     },
+}
+
+/// Copy-export operations must never target their source file. Paths that do
+/// not exist yet are resolved through their canonical parent directory so
+/// aliases such as `folder/../folder/photo.jpg` are still rejected.
+pub fn ensure_export_destination_is_distinct(
+    source: &Path,
+    destination: &Path,
+) -> Result<(), ImageEditError> {
+    let Some(source) = resolve_path(source) else {
+        return Ok(());
+    };
+    let Some(destination) = resolve_path(destination) else {
+        return Ok(());
+    };
+    if paths_equal(&source, &destination) {
+        Err(ImageEditError::SourceOverwrite(source))
+    } else {
+        Ok(())
+    }
 }
 
 pub fn apply_image_edit(
@@ -241,6 +263,26 @@ fn checked_output_len(
     })
 }
 
+fn resolve_path(path: &Path) -> Option<PathBuf> {
+    if let Ok(canonical) = std::fs::canonicalize(path) {
+        return Some(canonical);
+    }
+    let parent = std::fs::canonicalize(path.parent()?).ok()?;
+    Some(parent.join(path.file_name()?))
+}
+
+fn paths_equal(left: &Path, right: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        left.to_string_lossy()
+            .eq_ignore_ascii_case(&right.to_string_lossy())
+    }
+    #[cfg(not(windows))]
+    {
+        left == right
+    }
+}
+
 fn bgra_to_rgba(pixels: &[u8]) -> Vec<u8> {
     let mut rgba = pixels.to_vec();
     for pixel in rgba.chunks_exact_mut(4) {
@@ -351,5 +393,28 @@ mod tests {
             assert_eq!((exported.width(), exported.height()), (2, 2));
             std::fs::remove_file(path).unwrap();
         }
+    }
+
+    #[test]
+    fn copy_exports_refuse_to_overwrite_the_source() {
+        let directory =
+            std::env::temp_dir().join(format!("lumia-export-guard-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let source = directory.join("photo.png");
+        std::fs::write(&source, [1]).unwrap();
+        let alias = directory.join("nested").join("..").join("photo.png");
+
+        assert!(matches!(
+            ensure_export_destination_is_distinct(&source, &source),
+            Err(ImageEditError::SourceOverwrite(_))
+        ));
+        assert!(
+            ensure_export_destination_is_distinct(&source, &directory.join("photo-copy.png"))
+                .is_ok()
+        );
+
+        std::fs::create_dir_all(directory.join("nested")).unwrap();
+        assert!(ensure_export_destination_is_distinct(&source, &alias).is_err());
+        std::fs::remove_dir_all(directory).unwrap();
     }
 }

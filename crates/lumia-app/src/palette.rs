@@ -25,7 +25,7 @@ pub(crate) struct Palette {
 }
 
 impl Palette {
-    fn dark(accent: ThemeAccent) -> Self {
+    pub(crate) fn dark(accent: ThemeAccent) -> Self {
         let accent = accent_color(accent);
 
         Self {

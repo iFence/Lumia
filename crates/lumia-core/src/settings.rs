@@ -1,5 +1,8 @@
 use serde::{Deserialize, Deserializer, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
+use std::path::PathBuf;
+
+use crate::{ImageSort, SortDirection};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -26,6 +29,16 @@ pub struct AppSettings {
     /// Filter applied when resampling images for display.
     #[serde(default)]
     pub resample_filter: ResampleFilter,
+    #[serde(default)]
+    pub browser_sort: ImageSort,
+    #[serde(default)]
+    pub browser_sort_direction: SortDirection,
+    #[serde(default)]
+    pub browser_favorites_only: bool,
+    #[serde(default)]
+    pub show_folder_browser: bool,
+    #[serde(default)]
+    pub favorite_paths: BTreeSet<PathBuf>,
     #[serde(
         default = "default_shortcuts",
         deserialize_with = "deserialize_shortcuts"
@@ -57,6 +70,11 @@ impl Default for AppSettings {
             language: Language::English,
             theme_accent: ThemeAccent::default(),
             resample_filter: ResampleFilter::default(),
+            browser_sort: ImageSort::Name,
+            browser_sort_direction: SortDirection::Ascending,
+            browser_favorites_only: false,
+            show_folder_browser: false,
+            favorite_paths: BTreeSet::new(),
             shortcuts: default_shortcuts(),
             check_updates_on_startup: true,
             skipped_update_version: None,
@@ -167,6 +185,11 @@ mod tests {
             language: Language::Chinese,
             theme_accent: ThemeAccent::Rose,
             resample_filter: ResampleFilter::NearestNeighbor,
+            browser_sort: ImageSort::Modified,
+            browser_sort_direction: SortDirection::Descending,
+            browser_favorites_only: true,
+            show_folder_browser: true,
+            favorite_paths: BTreeSet::from([PathBuf::from("photo.jpg")]),
             shortcuts: default_shortcuts(),
             check_updates_on_startup: false,
             skipped_update_version: Some("0.1.1".into()),
@@ -184,6 +207,10 @@ mod tests {
         let parsed: AppSettings =
             serde_json::from_str(json).expect("deserialize without resample filter");
         assert_eq!(parsed.resample_filter, ResampleFilter::Lanczos);
+        assert_eq!(parsed.browser_sort, ImageSort::Name);
+        assert_eq!(parsed.browser_sort_direction, SortDirection::Ascending);
+        assert!(!parsed.browser_favorites_only);
+        assert!(parsed.favorite_paths.is_empty());
     }
 
     #[test]

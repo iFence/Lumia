@@ -7,7 +7,9 @@ use crate::app::LumiaApp;
 use crate::i18n::{tr, TextKey};
 use crate::load_state::PreparedImage;
 use crate::{NextImage, PreviousImage};
-use crate::{APP_TITLE, EDIT_PANEL_WIDTH, PLUGIN_PANEL_WIDTH, STATUS_BAR_HEIGHT};
+use crate::{
+    APP_TITLE, BROWSER_PANEL_WIDTH, EDIT_PANEL_WIDTH, PLUGIN_PANEL_WIDTH, STATUS_BAR_HEIGHT,
+};
 
 impl LumiaApp {
     pub(crate) fn current_image_index(&self) -> Option<usize> {
@@ -175,7 +177,7 @@ impl LumiaApp {
             cx.notify();
             return;
         }
-        self.navigation.remove(&path);
+        self.remove_from_navigation(&path, cx);
         self.ui.context_menu_position = None;
         if self.navigation.is_empty() {
             self.clear_current_image(window, cx);
@@ -288,13 +290,16 @@ impl LumiaApp {
     }
     pub(crate) fn viewer_available_size(&self, window: &Window) -> (f32, f32) {
         let viewport_size = window.viewport_size();
-        let panel_width = if self.editing.mode.is_some() {
+        let mut panel_width = if self.editing.mode.is_some() {
             EDIT_PANEL_WIDTH
         } else if self.plugins.active.is_some() {
             PLUGIN_PANEL_WIDTH
         } else {
             0.0
         };
+        if self.folder_browser_visible() {
+            panel_width += BROWSER_PANEL_WIDTH;
+        }
         available_viewer_size(
             f32::from(viewport_size.width),
             f32::from(viewport_size.height),

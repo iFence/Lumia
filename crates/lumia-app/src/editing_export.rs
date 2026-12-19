@@ -2,9 +2,9 @@ use std::path::Path;
 
 use gpui_kit::Context;
 use lumia_core::{
-    apply_image_edit, export_decoded_image, load_decoded_image_from_path_with_policy,
-    rotate_decoded_image, DecodeCancellation, DecodePolicy, ImageEditOperation, ImageEditPolicy,
-    ImageExportFormat,
+    apply_image_edit, ensure_export_destination_is_distinct, export_decoded_image,
+    load_decoded_image_from_path_with_policy, rotate_decoded_image, DecodeCancellation,
+    DecodePolicy, ImageEditOperation, ImageEditPolicy, ImageExportFormat,
 };
 
 use crate::app::LumiaApp;
@@ -84,6 +84,8 @@ impl LumiaApp {
                     let task_output = output_path.clone();
                     cx.background_executor()
                         .spawn(async move {
+                            ensure_export_destination_is_distinct(&task_source, &task_output)
+                                .map_err(|error| error.to_string())?;
                             let decoded = load_decoded_image_from_path_with_policy(
                                 &task_source,
                                 DecodePolicy::default(),

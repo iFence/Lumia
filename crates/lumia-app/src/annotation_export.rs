@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::{Context, Window};
 use lumia_core::{
-    blend_text_raster, export_decoded_image, rasterize_text_line, Annotation, DecodedImage,
-    ImageExportFormat,
+    blend_text_raster, ensure_export_destination_is_distinct, export_decoded_image,
+    rasterize_text_line, Annotation, DecodedImage, ImageExportFormat,
 };
 
 use crate::app::LumiaApp;
@@ -82,6 +82,7 @@ impl LumiaApp {
                     output_path.set_extension("png");
                 }
                 export_annotations(
+                    &source_path,
                     DecodedImage {
                         pixels_bgra8: pixels,
                         width,
@@ -117,11 +118,14 @@ impl LumiaApp {
 }
 
 fn export_annotations(
+    source_path: &Path,
     mut image: DecodedImage,
     annotations: &[Annotation],
     output_path: PathBuf,
     invalid_format_error: &str,
 ) -> Result<Option<PathBuf>, String> {
+    ensure_export_destination_is_distinct(source_path, &output_path)
+        .map_err(|error| error.to_string())?;
     for annotation in annotations {
         draw_annotation(&mut image, annotation);
     }

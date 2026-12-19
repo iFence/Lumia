@@ -1,9 +1,12 @@
 use std::path::PathBuf;
 
 use gpui_kit::component::input::InputState;
-use gpui_kit::{App, Context, Entity, FocusHandle, Focusable, Subscription, WeakEntity, Window};
+use gpui_kit::{
+    App, AppContext, Context, Entity, FocusHandle, Focusable, Subscription, WeakEntity, Window,
+};
 use lumia_core::{AnnotationDocument, AppSettings, FolderNavigation, SettingsGroup, ViewerSession};
 
+use crate::browser_panel::BrowserPanel;
 use crate::community_plugins::CommunityPluginsState;
 use crate::editing::EditState;
 use crate::large_image::LargeImageSession;
@@ -22,6 +25,8 @@ pub(crate) struct LumiaApp {
     pub(crate) focus_handle: FocusHandle,
     pub(crate) viewer: ViewerSession,
     pub(crate) navigation: FolderNavigation,
+    pub(crate) browser_catalog: FolderNavigation,
+    pub(crate) browser: Entity<BrowserPanel>,
     pub(crate) loads: ImageLoadState,
     pub(crate) preview_cache: PreviewCache,
     pub(crate) preview_preloads: PreviewPreloadState,
@@ -59,11 +64,14 @@ impl LumiaApp {
         crate::shell::apply_native_dark_theme();
         let plugins = PluginUiState::new();
         let plugin_management = PluginManagementState::from_registry(&plugins.registry);
+        let browser = cx.new(|_| BrowserPanel::new());
         let mut app = Self {
             self_handle: WeakEntity::new_invalid(),
             focus_handle,
             viewer: ViewerSession::default(),
             navigation: FolderNavigation::default(),
+            browser_catalog: FolderNavigation::default(),
+            browser,
             loads: ImageLoadState::default(),
             preview_cache: PreviewCache::default(),
             preview_preloads: PreviewPreloadState::default(),
@@ -112,6 +120,10 @@ impl LumiaApp {
         cx: &mut Context<Self>,
     ) {
         self.self_handle = self_handle;
+        let browser_parent = self.self_handle.clone();
+        self.browser.update(cx, |browser, _| {
+            browser.attach_parent(browser_parent);
+        });
         cx.notify();
     }
 

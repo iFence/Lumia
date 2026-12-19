@@ -10,8 +10,8 @@ mod raster;
 mod types;
 
 pub use edit::{
-    apply_image_edit, export_decoded_image, CropRect, ImageEditError, ImageEditOperation,
-    ImageEditPolicy, ImageExportFormat,
+    apply_image_edit, ensure_export_destination_is_distinct, export_decoded_image, CropRect,
+    ImageEditError, ImageEditOperation, ImageEditPolicy, ImageExportFormat,
 };
 pub use error::ImageLoadError;
 pub use formats::{

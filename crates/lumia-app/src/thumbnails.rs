@@ -1,0 +1,168 @@
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use gpui_kit::RenderImage;
+use image::{Frame, RgbaImage};
+
+const THUMBNAIL_EDGE: u32 = 96;
+const MAX_SOURCE_PIXELS: u64 = 120_000_000;
+const MAX_SOURCE_BYTES: u64 = 128 * 1024 * 1024;
+const MAX_CACHED_THUMBNAILS: usize = 96;
+
+pub(crate) enum ThumbnailState {
+    Loading,
+    Ready(Arc<RenderImage>),
+    Failed,
+}
+
+struct CacheEntry {
+    state: ThumbnailState,
+    last_used: u64,
+}
+
+#[derive(Default)]
+pub(crate) struct ThumbnailCache {
+    entries: HashMap<PathBuf, CacheEntry>,
+    clock: u64,
+}
+
+impl ThumbnailCache {
+    pub(crate) fn state(&mut self, path: &Path) -> Option<&ThumbnailState> {
+        self.clock = self.clock.wrapping_add(1);
+        let clock = self.clock;
+        let entry = self.entries.get_mut(path)?;
+        entry.last_used = clock;
+        Some(&entry.state)
+    }
+
+    pub(crate) fn begin_load(&mut self, path: &Path) -> bool {
+        if self.entries.contains_key(path) {
+            return false;
+        }
+        self.clock = self.clock.wrapping_add(1);
+        self.entries.insert(
+            path.to_path_buf(),
+            CacheEntry {
+                state: ThumbnailState::Loading,
+                last_used: self.clock,
+            },
+        );
+        true
+    }
+
+    pub(crate) fn finish(
+        &mut self,
+        path: &Path,
+        image: Option<Arc<RenderImage>>,
+    ) -> Vec<Arc<RenderImage>> {
+        let Some(entry) = self.entries.get_mut(path) else {
+            return image.into_iter().collect();
+        };
+        self.clock = self.clock.wrapping_add(1);
+        entry.last_used = self.clock;
+        entry.state = image
+            .map(ThumbnailState::Ready)
+            .unwrap_or(ThumbnailState::Failed);
+        self.evict()
+    }
+
+    fn evict(&mut self) -> Vec<Arc<RenderImage>> {
+        let mut dropped = Vec::new();
+        while self.entries.len() > MAX_CACHED_THUMBNAILS {
+            let Some(path) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, entry)| entry.last_used)
+                .map(|(path, _)| path.clone())
+            else {
+                break;
+            };
+            if let Some(entry) = self.entries.remove(&path) {
+                if let ThumbnailState::Ready(image) = entry.state {
+                    dropped.push(image);
+                }
+            }
+        }
+        dropped
+    }
+}
+
+pub(crate) fn load_thumbnail(path: &Path) -> Option<Arc<RenderImage>> {
+    if is_extension(path, "svg") || is_extension(path, "svgz") {
+        return None;
+    }
+    if is_extension(path, "heic") || is_extension(path, "heif") {
+        return load_heif_thumbnail(path);
+    }
+    let metadata = std::fs::metadata(path).ok()?;
+    if metadata.len() > MAX_SOURCE_BYTES {
+        return None;
+    }
+    let reader = image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?;
+    let (width, height) = reader.into_dimensions().ok()?;
+    if u64::from(width)
+        .checked_mul(u64::from(height))
+        .is_none_or(|pixels| pixels > MAX_SOURCE_PIXELS)
+    {
+        return None;
+    }
+
+    let decoded = image::open(path).ok()?;
+    let thumbnail: RgbaImage = decoded.thumbnail(THUMBNAIL_EDGE, THUMBNAIL_EDGE).to_rgba8();
+    Some(Arc::new(RenderImage::new(vec![Frame::new(thumbnail)])))
+}
+
+fn load_heif_thumbnail(path: &Path) -> Option<Arc<RenderImage>> {
+    let bytes = std::fs::read(path).ok()?;
+    let decoded = lumia_core::decode_heic_thumbnail(&bytes).ok()??;
+    let mut pixels = decoded.pixels_bgra8;
+    for pixel in pixels.chunks_exact_mut(4) {
+        pixel.swap(0, 2);
+    }
+    let image = RgbaImage::from_raw(decoded.width, decoded.height, pixels)?;
+    let thumbnail = image::imageops::thumbnail(&image, THUMBNAIL_EDGE, THUMBNAIL_EDGE);
+    Some(Arc::new(RenderImage::new(vec![Frame::new(thumbnail)])))
+}
+
+fn is_extension(path: &Path, expected: &str) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case(expected))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cache_deduplicates_in_flight_thumbnail_loads() {
+        let mut cache = ThumbnailCache::default();
+        let path = Path::new("photo.jpg");
+        assert!(cache.begin_load(path));
+        assert!(!cache.begin_load(path));
+        assert!(matches!(cache.state(path), Some(ThumbnailState::Loading)));
+        assert!(cache.finish(path, None).is_empty());
+        assert!(matches!(cache.state(path), Some(ThumbnailState::Failed)));
+    }
+
+    #[test]
+    fn common_raster_files_produce_a_decodable_thumbnail() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("sample.png");
+        RgbaImage::from_pixel(16, 8, image::Rgba([10, 20, 30, 255]))
+            .save(&path)
+            .unwrap();
+
+        assert!(load_thumbnail(&path).is_some());
+    }
+
+    #[test]
+    fn vector_sources_defer_to_the_renderer_instead_of_full_raster_decoding() {
+        assert!(load_thumbnail(Path::new("icon.svg")).is_none());
+        assert!(load_thumbnail(Path::new("icon.SVGZ")).is_none());
+    }
+}

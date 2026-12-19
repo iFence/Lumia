@@ -43,6 +43,7 @@ impl LumiaApp {
         if let Some(window) = window.as_deref_mut() {
             window.set_window_title(&self.window_title);
         }
+        self.sync_browser_panel(cx);
         let Some(cancellation) = self.loads.begin_decode(generation) else {
             return;
         };
@@ -51,7 +52,7 @@ impl LumiaApp {
         let probe_path = path.clone();
         let exif_path = path.clone();
         let catalog_path = path.clone();
-        let needs_catalog_scan = !self.navigation.contains(&path);
+        let needs_catalog_scan = !self.browser_catalog.contains(&path);
         if let Some(cached) = cached_preview {
             let metadata = cached.metadata().clone();
             self.loads
@@ -71,6 +72,7 @@ impl LumiaApp {
             if needs_catalog_scan {
                 self.start_navigation_scan(path, generation, cx);
             } else {
+                self.sync_browser_panel(cx);
                 self.schedule_adjacent_preloads(cx);
             }
             cx.notify();
@@ -217,7 +219,7 @@ impl LumiaApp {
                     if this.loads.is_current(generation)
                         && this.image_path() == Some(path.as_path())
                     {
-                        this.navigation = catalog.unwrap_or_default();
+                        this.apply_navigation_catalog(catalog.unwrap_or_default(), cx);
                         this.schedule_adjacent_preloads(cx);
                         cx.notify();
                     }
@@ -236,7 +238,7 @@ impl LumiaApp {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if this.loads.is_current(generation) && this.image_path() == Some(path.as_path()) {
-                    this.navigation = catalog.unwrap_or_default();
+                    this.apply_navigation_catalog(catalog.unwrap_or_default(), cx);
                     this.schedule_adjacent_preloads(cx);
                     cx.notify();
                 }

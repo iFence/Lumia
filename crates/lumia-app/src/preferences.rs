@@ -15,12 +15,14 @@ impl LumiaApp {
     pub(crate) fn set_language(&mut self, language: Language, cx: &mut Context<Self>) {
         self.settings.language = language;
         let _ = save_settings(&self.settings);
+        self.sync_browser_panel(cx);
         cx.notify();
     }
 
     pub(crate) fn set_theme_accent(&mut self, accent: ThemeAccent, cx: &mut Context<Self>) {
         self.settings.theme_accent = accent;
         let _ = save_settings(&self.settings);
+        self.sync_browser_panel(cx);
         cx.notify();
     }
 

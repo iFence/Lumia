@@ -100,6 +100,8 @@ impl LumiaApp {
                     .flex()
                     .items_center()
                     .gap_1()
+                    .child(self.render_browser_toggle_button(palette, cx))
+                    .child(self.render_favorite_button(palette, cx))
                     .child(self.render_status_icon_button(
                         "status-prev-image",
                         IconName::ChevronLeft,

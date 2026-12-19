@@ -65,6 +65,7 @@ impl Render for LumiaApp {
                     .min_h_0()
                     .flex()
                     .overflow_hidden()
+                    .child(self.render_folder_browser(palette))
                     .child(self.render_viewer(window, palette, cx))
                     .children(self.render_edit_panel(palette, cx))
                     .children(self.render_plugin_panel(palette, cx)),
