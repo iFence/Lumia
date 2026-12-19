@@ -7,6 +7,33 @@ Conventions:
 - The content below the heading is what appears in the in-app update dialog
 - End each version section with `---` or by starting the next version heading
 
+## v0.2.4
+
+### ✨ New Features
+- **Side-by-side image comparison**: compare two images in a split view with independent or linked zoom, pan, and rotation, plus per-pane folder navigation. Drop two images at once to open comparison mode.
+- **Folder browser with thumbnails**: open a sidebar to browse the current folder's images as thumbnails, sort by name, date, size, or type, and filter your favorites. Browser preferences are remembered between sessions.
+- **Selectable display scaling**: choose Nearest Neighbor, Bilinear, or Lanczos in Settings > General to control how images are resampled for display, with debounced background work that avoids stacking resize jobs while zooming.
+- **Asynchronous plugin jobs**: plugin authors can define versioned operations and run host-validated jobs with status updates, cancellation, and committed output files. Existing protocol v3 decoder plugins remain compatible.
+
+### 🚀 Improvements
+- **Folder browser in fullscreen**: the folder browser can now be opened and kept visible in fullscreen, with the viewer resizing to the remaining space.
+- **Hover-to-reveal folder browser**: when the folder browser is not pinned, move the pointer to the left edge to show it and move away to hide it. Use the status-bar folder button to pin or unpin it.
+- **Status bar lock shortcut**: press Ctrl+L on Windows and Linux (Cmd+L on macOS) to lock or unlock the status bar; the binding can be changed in Settings > Shortcuts.
+- **Faster high-resolution image opening**: large images show a bounded preview first, JPEG previews use scaled DCT decoding, and EXIF metadata loads in parallel with the image.
+- **Faster everyday browsing**: medium JPEGs show a quick preview before full quality, adjacent common raster images are preloaded in the background, and navigation preserves useful in-progress preload work.
+- **More responsive cancellation**: decoding now checks cancellation during pixel-format and channel-order conversion, reducing wasted work when quickly moving to another image.
+- **Linux Wayland support**: Lumia can now run in native Wayland sessions.
+- **External opens preserve the current view**: files opened from Explorer or forwarded by another launch now open in a new viewer window instead of replacing the current image.
+- **Cleaner settings and menus**: context menus stay aligned to the pointer at any panel offset, and settings pages have more reliable scrolling and control sizing.
+
+### 🐛 Bug Fixes
+- **No scale jump when switching images**: zoom, pan, and fit state now reset only after the next image has decoded, instead of briefly transforming the image still on screen.
+- **Safer copy exports**: crop, resize, and annotation exports reject destinations that resolve to the source image, including equivalent path spellings.
+- **More reliable large-image loading**: Lumia creates the large-image cache directory before decoding, avoiding first-use failures, and cached previews no longer start unnecessary tiling sessions for regular images.
+- **More stable Windows SVG thumbnails**: the Explorer thumbnail extension now uses per-interface COM dispatch, improving compatibility and stability.
+
+---
+
 ## v0.2.3
 
 ### ✨ New Features
