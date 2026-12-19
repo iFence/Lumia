@@ -14,13 +14,13 @@ impl LumiaApp {
         palette: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let active = self.folder_browser_visible();
+        let active = self.folder_browser_pinned();
         let tooltip = tr(
             self.settings.language,
             if active {
-                TextKey::HideFolderBrowser
+                TextKey::UnpinFolderBrowser
             } else {
-                TextKey::ShowFolderBrowser
+                TextKey::PinFolderBrowser
             },
         );
         self.status_icon_toggle(

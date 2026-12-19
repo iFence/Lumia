@@ -262,10 +262,7 @@ impl LumiaApp {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
-                    this.ui.status_bar_locked = !this.ui.status_bar_locked;
-                    this.ui.show_status_bar = true;
-                    this.ui.context_menu_position = None;
-                    cx.notify();
+                    this.set_status_bar_locked(!this.ui.status_bar_locked, cx);
                 }),
             )
             .child(

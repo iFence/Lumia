@@ -297,7 +297,7 @@ impl LumiaApp {
         } else {
             0.0
         };
-        if self.folder_browser_visible() {
+        if self.folder_browser_pinned() {
             panel_width += BROWSER_PANEL_WIDTH;
         }
         available_viewer_size(

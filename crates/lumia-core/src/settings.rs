@@ -14,6 +14,7 @@ pub enum ShortcutId {
     ToggleFullscreen,
     ExitFullscreen,
     ToggleImageInfo,
+    ToggleStatusBarLock,
     NextImage,
     PreviousImage,
     OpenSettings,
@@ -96,6 +97,7 @@ pub fn default_shortcuts() -> HashMap<ShortcutId, String> {
         map.insert(ShortcutId::ToggleFullscreen, "cmd-enter".into());
         map.insert(ShortcutId::ExitFullscreen, "escape".into());
         map.insert(ShortcutId::ToggleImageInfo, "tab".into());
+        map.insert(ShortcutId::ToggleStatusBarLock, "cmd-l".into());
         map.insert(ShortcutId::NextImage, "right".into());
         map.insert(ShortcutId::PreviousImage, "left".into());
         map.insert(ShortcutId::OpenSettings, "cmd-,".into());
@@ -111,6 +113,7 @@ pub fn default_shortcuts() -> HashMap<ShortcutId, String> {
         map.insert(ShortcutId::ToggleFullscreen, "f11".into());
         map.insert(ShortcutId::ExitFullscreen, "escape".into());
         map.insert(ShortcutId::ToggleImageInfo, "tab".into());
+        map.insert(ShortcutId::ToggleStatusBarLock, "ctrl-l".into());
         map.insert(ShortcutId::NextImage, "right".into());
         map.insert(ShortcutId::PreviousImage, "left".into());
         map.insert(ShortcutId::OpenSettings, "ctrl-,".into());
@@ -221,6 +224,21 @@ mod tests {
         assert_eq!(parsed.theme_accent, ThemeAccent::Blue);
         assert_eq!(parsed.shortcuts, default_shortcuts());
         assert!(parsed.check_updates_on_startup);
+    }
+
+    #[test]
+    fn status_bar_lock_defaults_to_platform_shortcut() {
+        let expected = if cfg!(target_os = "macos") {
+            "cmd-l"
+        } else {
+            "ctrl-l"
+        };
+        assert_eq!(
+            default_shortcuts()
+                .get(&ShortcutId::ToggleStatusBarLock)
+                .map(String::as_str),
+            Some(expected)
+        );
     }
 
     #[test]

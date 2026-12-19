@@ -43,6 +43,7 @@ pub(crate) struct UiState {
     pub(crate) viewer_image_bounds: Option<Bounds<Pixels>>,
     pub(crate) show_status_bar: bool,
     pub(crate) status_bar_locked: bool,
+    pub(crate) folder_browser_hover_open: bool,
     /// Active rectangle drag on the annotation overlay.
     pub(crate) annotation_drag: Option<AnnotationDrag>,
     /// Pending text-annotation placement point in source-image coordinates,
@@ -72,6 +73,7 @@ impl Default for UiState {
             viewer_image_bounds: None,
             show_status_bar: false,
             status_bar_locked: false,
+            folder_browser_hover_open: false,
             annotation_drag: None,
             pending_text_point: None,
         }

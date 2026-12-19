@@ -7,13 +7,37 @@ use crate::app::LumiaApp;
 use crate::palette::Palette;
 use crate::BROWSER_PANEL_WIDTH;
 
+/// Thin left-edge target that reveals an unpinned folder browser.
+const BROWSER_HOVER_REVEAL_WIDTH: f32 = 12.0;
+/// Extra room past the panel edge so the browser does not collapse on the border.
+const BROWSER_HOVER_HOLD_MARGIN: f32 = 16.0;
+
 impl LumiaApp {
+    pub(crate) fn folder_browser_pinned(&self) -> bool {
+        self.settings.show_folder_browser
+    }
+
     pub(crate) fn folder_browser_visible(&self) -> bool {
-        self.settings.show_folder_browser && !self.ui.is_fullscreen
+        self.folder_browser_pinned() || self.ui.folder_browser_hover_open
+    }
+
+    pub(crate) fn update_folder_browser_hover(&mut self, pointer_x: f32) -> bool {
+        let hover_open = !self.is_viewer_blocked()
+            && should_keep_folder_browser_hover_open(
+                self.folder_browser_pinned(),
+                self.ui.folder_browser_hover_open,
+                pointer_x,
+            );
+        if self.ui.folder_browser_hover_open == hover_open {
+            return false;
+        }
+        self.ui.folder_browser_hover_open = hover_open;
+        true
     }
 
     pub(crate) fn toggle_folder_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.settings.show_folder_browser = !self.settings.show_folder_browser;
+        self.ui.folder_browser_hover_open = false;
         let _ = crate::persistence::save_settings(&self.settings);
         self.sync_browser_panel(cx);
         window.refresh();
@@ -172,14 +196,64 @@ impl LumiaApp {
         if !self.folder_browser_visible() {
             return div().into_any_element();
         }
-        div()
+        let panel = div()
             .w(px(BROWSER_PANEL_WIDTH))
             .h_full()
             .flex_none()
             .overflow_hidden()
             .border_r_1()
             .border_color(rgb(palette.border))
-            .child(self.browser.clone())
-            .into_any_element()
+            .child(self.browser.clone());
+        if self.folder_browser_pinned() {
+            panel.into_any_element()
+        } else {
+            panel
+                .absolute()
+                .left_0()
+                .top_0()
+                .bottom_0()
+                .into_any_element()
+        }
+    }
+}
+
+fn should_keep_folder_browser_hover_open(
+    pinned: bool,
+    currently_open: bool,
+    pointer_x: f32,
+) -> bool {
+    if pinned {
+        return false;
+    }
+    if currently_open {
+        pointer_x <= BROWSER_PANEL_WIDTH + BROWSER_HOVER_HOLD_MARGIN
+    } else {
+        pointer_x <= BROWSER_HOVER_REVEAL_WIDTH
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unpinned_browser_reveals_at_left_edge_and_hides_after_leaving() {
+        assert!(!should_keep_folder_browser_hover_open(false, false, 13.0));
+        assert!(should_keep_folder_browser_hover_open(false, false, 12.0));
+        assert!(should_keep_folder_browser_hover_open(
+            false,
+            true,
+            BROWSER_PANEL_WIDTH + BROWSER_HOVER_HOLD_MARGIN
+        ));
+        assert!(!should_keep_folder_browser_hover_open(
+            false,
+            true,
+            BROWSER_PANEL_WIDTH + BROWSER_HOVER_HOLD_MARGIN + 1.0
+        ));
+    }
+
+    #[test]
+    fn pinned_browser_does_not_use_hover_state() {
+        assert!(!should_keep_folder_browser_hover_open(true, true, 0.0));
     }
 }

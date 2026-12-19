@@ -35,6 +35,7 @@ impl Render for LumiaApp {
             .on_action(cx.listener(Self::toggle_fullscreen))
             .on_action(cx.listener(Self::exit_fullscreen))
             .on_action(cx.listener(Self::toggle_image_info))
+            .on_action(cx.listener(Self::toggle_status_bar_lock))
             .on_action(cx.listener(Self::open_settings))
             .on_action(cx.listener(Self::open_about))
             .on_action(cx.listener(Self::next_image))
@@ -52,18 +53,7 @@ impl Render for LumiaApp {
             .flex_col()
             .bg(rgb(palette.viewer_bg))
             .text_color(rgb(palette.text))
-            .child(
-                div()
-                    .id("viewer-workspace")
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .overflow_hidden()
-                    .child(self.render_folder_browser(palette))
-                    .child(self.render_viewer(window, palette, cx))
-                    .children(self.render_edit_panel(palette, cx))
-                    .children(self.render_plugin_panel(palette, cx)),
-            )
+            .child(self.render_viewer_workspace(window, palette, cx))
             .children(
                 self.status_bar_visible()
                     .then(|| self.render_status_bar(window, palette, cx)),
@@ -77,6 +67,34 @@ impl Render for LumiaApp {
 }
 
 impl LumiaApp {
+    fn render_viewer_workspace(
+        &mut self,
+        window: &mut Window,
+        palette: Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let pinned = self.folder_browser_pinned();
+        let overlay_browser = self.folder_browser_visible() && !pinned;
+        let mut workspace = div()
+            .id("viewer-workspace")
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .overflow_hidden();
+        if pinned {
+            workspace = workspace.child(self.render_folder_browser(palette));
+        }
+        workspace = workspace
+            .child(self.render_viewer(window, palette, cx))
+            .children(self.render_edit_panel(palette, cx))
+            .children(self.render_plugin_panel(palette, cx));
+        if overlay_browser {
+            workspace = workspace.child(self.render_folder_browser(palette));
+        }
+        workspace
+    }
+
     fn render_empty_state(&self, palette: Palette, _cx: &mut Context<Self>) -> impl IntoElement {
         let language = self.settings.language;
 

@@ -9,7 +9,8 @@ use crate::persistence::save_settings;
 use crate::{
     About, CloseComparison, CompareImages, ExitFullscreen, NextImage, OpenFile, OpenSettings,
     PreviousImage, Quit, SelectLanguage, SelectResampleFilter, SelectThemeAccent,
-    ToggleComparisonTarget, ToggleFullscreen, ToggleImageInfo, ZoomFit, ZoomIn, ZoomOut,
+    ToggleComparisonTarget, ToggleFullscreen, ToggleImageInfo, ToggleStatusBarLock, ZoomFit,
+    ZoomIn, ZoomOut,
 };
 
 impl LumiaApp {
@@ -128,6 +129,14 @@ impl LumiaApp {
             bindings.extend(load_shortcut_binding(
                 key,
                 ToggleImageInfo,
+                lumia_context.clone(),
+                cx,
+            ));
+        }
+        if let Some(key) = shortcuts.get(&ShortcutId::ToggleStatusBarLock) {
+            bindings.extend(load_shortcut_binding(
+                key,
+                ToggleStatusBarLock,
                 lumia_context.clone(),
                 cx,
             ));
@@ -257,6 +266,7 @@ fn is_lumia_shortcut_action(action: &dyn Action) -> bool {
         || action.as_any().is::<ToggleFullscreen>()
         || action.as_any().is::<ExitFullscreen>()
         || action.as_any().is::<ToggleImageInfo>()
+        || action.as_any().is::<ToggleStatusBarLock>()
         || action.as_any().is::<NextImage>()
         || action.as_any().is::<PreviousImage>()
         || action.as_any().is::<OpenSettings>()

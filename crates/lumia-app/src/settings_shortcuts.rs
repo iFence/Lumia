@@ -35,6 +35,10 @@ impl LumiaApp {
                 ShortcutId::ToggleImageInfo,
                 TextKey::ShortcutToggleImageInfoLabel,
             ),
+            (
+                ShortcutId::ToggleStatusBarLock,
+                TextKey::ShortcutToggleStatusBarLockLabel,
+            ),
             (ShortcutId::NextImage, TextKey::ShortcutNextImageLabel),
             (
                 ShortcutId::PreviousImage,

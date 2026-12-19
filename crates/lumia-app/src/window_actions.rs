@@ -3,9 +3,10 @@ use lumia_core::SettingsGroup;
 
 use crate::app::LumiaApp;
 use crate::{
-    About, ExitFullscreen, OpenSettings, ToggleFullscreen, ToggleImageInfo, EDIT_MENU_HEIGHT,
-    EDIT_MENU_WIDTH, STATUS_BAR_HEIGHT, STATUS_MENU_BOTTOM, STATUS_MENU_CONTROL_OFFSET,
-    ZOOM_MENU_HEIGHT, ZOOM_MENU_HOVER_MARGIN, ZOOM_MENU_RIGHT, ZOOM_MENU_WIDTH,
+    About, ExitFullscreen, OpenSettings, ToggleFullscreen, ToggleImageInfo, ToggleStatusBarLock,
+    EDIT_MENU_HEIGHT, EDIT_MENU_WIDTH, STATUS_BAR_HEIGHT, STATUS_MENU_BOTTOM,
+    STATUS_MENU_CONTROL_OFFSET, ZOOM_MENU_HEIGHT, ZOOM_MENU_HOVER_MARGIN, ZOOM_MENU_RIGHT,
+    ZOOM_MENU_WIDTH,
 };
 
 impl LumiaApp {
@@ -55,6 +56,25 @@ impl LumiaApp {
             return;
         }
         self.ui.show_image_info = !self.ui.show_image_info;
+        cx.notify();
+    }
+
+    pub(crate) fn toggle_status_bar_lock(
+        &mut self,
+        _: &ToggleStatusBarLock,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_viewer_blocked() {
+            return;
+        }
+        self.set_status_bar_locked(!self.ui.status_bar_locked, cx);
+    }
+
+    pub(crate) fn set_status_bar_locked(&mut self, locked: bool, cx: &mut Context<Self>) {
+        self.ui.status_bar_locked = locked;
+        self.ui.show_status_bar = true;
+        self.ui.context_menu_position = None;
         cx.notify();
     }
 
@@ -139,13 +159,13 @@ impl LumiaApp {
                 Some(anchor) => edit_menu_zone_contains(anchor, x, y, viewport_height),
             }
         };
+        let mut changed = self.update_folder_browser_hover(x);
         let show_status_bar = should_show_status_bar(
             self.ui.status_bar_locked,
             y,
             viewport_height,
             in_zoom_menu_zone || in_edit_menu_zone,
         );
-        let mut changed = false;
         if self.ui.show_status_bar != show_status_bar {
             self.ui.show_status_bar = show_status_bar;
             changed = true;

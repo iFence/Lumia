@@ -138,6 +138,7 @@ actions!(
         ToggleFullscreen,
         ExitFullscreen,
         ToggleImageInfo,
+        ToggleStatusBarLock,
         OpenSettings,
         About,
         CheckForUpdates,
