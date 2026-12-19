@@ -1,5 +1,5 @@
 use std::{
-    fs::File,
+    fs::{self, File},
     io::BufReader,
     path::{Path, PathBuf},
     sync::Arc,
@@ -138,6 +138,7 @@ pub fn build_large_image_raster(
     if cancellation.is_cancelled() {
         return Err(LargeImageError::Cancelled);
     }
+    fs::create_dir_all(cache_dir)?;
     let image_reader = image::ImageReader::open(path)?.with_guessed_format()?;
     let format = image_reader.format();
     let (width, height) = image_reader.into_dimensions()?;
@@ -225,7 +226,7 @@ fn write_png_bgra_raster(
 mod tests {
     use std::{fs, path::PathBuf, time::SystemTime};
 
-    use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
+    use image::{DynamicImage, ImageFormat, Rgb, RgbImage, Rgba, RgbaImage};
 
     use super::*;
     use crate::{DecodeCancellation, TileCoordinate};
@@ -306,6 +307,24 @@ mod tests {
     }
 
     #[test]
+    fn mapped_formats_create_a_missing_cache_directory() {
+        let dir = temp_dir("missing-cache");
+        fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("source.jpg");
+        let cache = dir.join("cache");
+        DynamicImage::ImageRgb8(RgbImage::from_pixel(64, 32, Rgb([23, 91, 177])))
+            .save_with_format(&source, ImageFormat::Jpeg)
+            .unwrap();
+        assert!(!cache.exists());
+
+        let raster =
+            build_large_image_raster(&source, &cache, &DecodeCancellation::default()).unwrap();
+        assert_eq!(raster.dimensions(), (64, 32));
+        assert!(raster.path().exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn mapped_and_decoded_sources_use_identical_scaling_filters() {
         let dir = temp_dir("resample");
         fs::create_dir_all(&dir).unwrap();
@@ -357,6 +376,30 @@ mod tests {
             build_large_image_raster(&source, &dir.join("cache"), &cancellation),
             Err(LargeImageError::Cancelled)
         ));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    #[ignore = "requires LUMIA_LARGE_IMAGE_SAMPLE"]
+    fn external_large_image_builds_a_full_raster() {
+        let source = PathBuf::from(std::env::var_os("LUMIA_LARGE_IMAGE_SAMPLE").unwrap());
+        let dir = temp_dir("external");
+        fs::create_dir_all(&dir).unwrap();
+        let cache = dir.join("cache");
+        let cancellation = DecodeCancellation::default();
+
+        let raster = build_large_image_raster(&source, &cache, &cancellation).unwrap();
+        let (width, height) = raster.dimensions();
+        let tile = raster
+            .decode_tile_with_gutter(TileCoordinate::new(0, 0, 0), 512, 1, &cancellation)
+            .unwrap();
+        let expected_width = 512_u32.min(width) + u32::from(width > 512);
+        let expected_height = 512_u32.min(height) + u32::from(height > 512);
+        assert_eq!((tile.width, tile.height), (expected_width, expected_height));
+        assert_eq!(
+            tile.pixels_bgra8.len(),
+            expected_width as usize * expected_height as usize * 4
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 }
