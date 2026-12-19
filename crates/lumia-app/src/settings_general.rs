@@ -28,13 +28,17 @@ impl LumiaApp {
             .id("settings-general")
             .flex_1()
             .h_full()
+            .min_w_0()
+            .min_h_0()
             .flex()
             .flex_col()
             .gap_5()
             .p_5()
             .overflow_y_scroll()
+            .overflow_x_hidden()
             .child(
                 div()
+                    .flex_none()
                     .flex()
                     .items_center()
                     .justify_between()
@@ -59,6 +63,7 @@ impl LumiaApp {
             )
             .child(
                 div()
+                    .flex_none()
                     .flex()
                     .items_center()
                     .justify_between()
@@ -93,6 +98,7 @@ impl LumiaApp {
             )
             .child(
                 div()
+                    .flex_none()
                     .flex()
                     .items_center()
                     .justify_between()
@@ -122,6 +128,7 @@ impl LumiaApp {
             )
             .child(
                 div()
+                    .flex_none()
                     .flex()
                     .items_center()
                     .justify_between()

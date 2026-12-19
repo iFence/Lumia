@@ -32,6 +32,7 @@ impl LumiaApp {
         );
 
         let header = div()
+            .flex_none()
             .flex()
             .items_start()
             .justify_between()
@@ -94,11 +95,14 @@ impl LumiaApp {
         let mut formats = div()
             .id("file-association-format-grid")
             .flex_1()
+            .min_w_0()
+            .min_h_0()
             .flex()
             .flex_col()
             .gap_4()
             .content_start()
             .overflow_y_scroll()
+            .overflow_x_hidden()
             .pr_1();
         for category in FILE_ASSOCIATION_CATEGORIES {
             let category_selected = category
@@ -176,6 +180,7 @@ impl LumiaApp {
                 div()
                     .id(format!("file-association-category-{}", category.id))
                     .w_full()
+                    .flex_none()
                     .flex()
                     .flex_col()
                     .gap_2()
@@ -202,6 +207,7 @@ impl LumiaApp {
         }
 
         let footer = div()
+            .flex_none()
             .flex()
             .items_center()
             .justify_between()
@@ -256,10 +262,13 @@ impl LumiaApp {
             .id("settings-file-associations")
             .flex_1()
             .h_full()
+            .min_w_0()
+            .min_h_0()
             .flex()
             .flex_col()
             .gap_4()
             .p_5()
+            .overflow_hidden()
             .child(header)
             .child(formats)
             .child(footer)

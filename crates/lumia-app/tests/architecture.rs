@@ -266,6 +266,32 @@ fn release_metadata_declares_file_association_resources() {
     }
 }
 
+#[test]
+fn scrollable_settings_pages_have_bounded_flex_height() {
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(Path::parent)
+        .expect("lumia-app must be under workspace/crates");
+    for file in [
+        "settings_general.rs",
+        "settings_shortcuts.rs",
+        "settings_plugins.rs",
+        "settings_associations.rs",
+        "settings_about.rs",
+    ] {
+        let source = std::fs::read_to_string(workspace.join("crates/lumia-app/src").join(file))
+            .unwrap_or_else(|error| panic!("read {file}: {error}"));
+        assert!(
+            source.contains("overflow_y_scroll"),
+            "{file} must keep its content scrollable"
+        );
+        assert!(
+            source.contains("min_h_0"),
+            "{file} must allow its flex scroll region to shrink"
+        );
+    }
+}
+
 fn collect_rust_files(root: &Path, files: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(root) else {
         return;

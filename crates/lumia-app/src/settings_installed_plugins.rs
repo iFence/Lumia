@@ -31,7 +31,7 @@ impl LumiaApp {
                 | PluginManagementStatus::Removing { .. }
         );
         let choose_handle = self.self_handle.clone();
-        let mut content = div().flex().flex_col().gap_4();
+        let mut content = div().flex_none().flex().flex_col().gap_4();
 
         content = content.child(settings_action_button(
             "install-plugin-package",

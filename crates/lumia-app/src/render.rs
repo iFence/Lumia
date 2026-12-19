@@ -1,4 +1,3 @@
-use gpui_kit::component::{Theme, ThemeMode as ComponentThemeMode};
 use gpui_kit::{
     div, img, px, rgb, App, Context, ExternalPaths, FontWeight, InteractiveElement, IntoElement,
     MouseButton, MouseDownEvent, MouseMoveEvent, ObjectFit, ParentElement, Render, ScrollDelta,
@@ -14,11 +13,6 @@ use crate::Quit;
 impl Render for LumiaApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_window_title(window);
-        let component_theme_mode = ComponentThemeMode::Dark;
-        if Theme::global(cx).mode != component_theme_mode {
-            Theme::change(component_theme_mode, None, cx);
-        }
-
         let palette = self.palette(window);
         self.sync_annotation_text_input(window, cx);
         self.sync_community_search_input(window, cx);
@@ -75,6 +69,10 @@ impl Render for LumiaApp {
                     .then(|| self.render_status_bar(window, palette, cx)),
             )
             .children(self.render_settings_panel(window, palette, cx))
+            // Right-click events carry window coordinates. Paint the viewer
+            // menu from the root so panel offsets and viewer clipping cannot
+            // shift it away from the pointer.
+            .children(self.render_context_menu(palette, cx))
     }
 }
 
@@ -265,7 +263,6 @@ impl LumiaApp {
             viewer
                 .child(status_message("error-state", message, palette.error_text))
                 .children(self.render_image_info_overlay(window, cx))
-                .children(self.render_context_menu(palette, cx))
         } else if self.comparison_active() {
             viewer.child(self.render_comparison(window, palette))
         } else if let Some(path) = self.image_path() {
@@ -373,12 +370,10 @@ impl LumiaApp {
                 }))
                 .children(self.render_image_overview(window, palette, cx))
                 .children(self.render_image_info_overlay(window, cx))
-                .children(self.render_context_menu(palette, cx))
         } else {
             viewer
                 .child(self.render_empty_state(palette, cx))
                 .children(self.render_image_info_overlay(window, cx))
-                .children(self.render_context_menu(palette, cx))
         }
     }
 }

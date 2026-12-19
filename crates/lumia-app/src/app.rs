@@ -12,6 +12,7 @@ use crate::editing::EditState;
 use crate::large_image::LargeImageSession;
 use crate::load_state::ImageLoadState;
 use crate::load_state::PreparedImage;
+use crate::palette::{apply_component_theme, Palette};
 use crate::persistence::load_settings;
 use crate::plugin_management::PluginManagementState;
 use crate::plugin_state::PluginUiState;
@@ -61,6 +62,7 @@ impl LumiaApp {
         window.focus(&focus_handle, cx);
 
         let settings = load_settings();
+        let component_palette = Palette::dark(settings.theme_accent);
         crate::shell::apply_native_dark_theme();
         let plugins = PluginUiState::new();
         let plugin_management = PluginManagementState::from_registry(&plugins.registry);
@@ -93,6 +95,7 @@ impl LumiaApp {
             window_active: window.is_window_active(),
             window_title: APP_TITLE.to_string(),
         };
+        apply_component_theme(cx, component_palette);
         app.activation_subscription =
             Some(cx.observe_window_activation(window, |app, window, cx| {
                 let was_active = app.window_active;

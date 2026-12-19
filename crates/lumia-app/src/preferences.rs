@@ -4,6 +4,7 @@ use gpui_kit::{Action, App, Context, KeyBinding, KeyBindingContextPredicate, Win
 use lumia_core::{default_shortcuts, Language, ResampleFilter, ShortcutId, ThemeAccent};
 
 use crate::app::LumiaApp;
+use crate::palette::{apply_component_theme, Palette};
 use crate::persistence::save_settings;
 use crate::{
     About, CloseComparison, CompareImages, ExitFullscreen, NextImage, OpenFile, OpenSettings,
@@ -22,6 +23,7 @@ impl LumiaApp {
     pub(crate) fn set_theme_accent(&mut self, accent: ThemeAccent, cx: &mut Context<Self>) {
         self.settings.theme_accent = accent;
         let _ = save_settings(&self.settings);
+        apply_component_theme(cx, Palette::dark(accent));
         self.sync_browser_panel(cx);
         cx.notify();
     }

@@ -35,6 +35,7 @@ impl LumiaApp {
             .p_5()
             .child(
                 div()
+                    .flex_none()
                     .flex()
                     .flex_col()
                     .gap_1()
@@ -65,6 +66,7 @@ impl LumiaApp {
         let language = self.settings.language;
         div()
             .id("settings-plugin-tabs")
+            .flex_none()
             .flex()
             .items_center()
             .gap_2()
@@ -100,7 +102,7 @@ impl LumiaApp {
         _cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let language = self.settings.language;
-        let mut content = div().flex().flex_col().gap_3();
+        let mut content = div().flex_none().flex().flex_col().gap_3();
 
         // Search box + refresh row.
         let refresh_handle = self.self_handle.clone();

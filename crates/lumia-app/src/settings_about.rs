@@ -135,6 +135,7 @@ impl LumiaApp {
                 div()
                     .w(px(280.0))
                     .h(px(6.0))
+                    .flex_none()
                     .rounded_sm()
                     .bg(rgb(palette.border))
                     .child(
@@ -153,6 +154,7 @@ impl LumiaApp {
             .id("settings-about")
             .flex_1()
             .h_full()
+            .min_h_0()
             .flex()
             .min_w_0()
             .max_w_full()
@@ -164,6 +166,7 @@ impl LumiaApp {
             .overflow_x_hidden()
             .child(
                 div()
+                    .flex_none()
                     .text_xl()
                     .font_weight(FontWeight::BOLD)
                     .text_color(rgb(palette.text))
@@ -171,6 +174,7 @@ impl LumiaApp {
             )
             .child(
                 div()
+                    .flex_none()
                     .text_sm()
                     .text_color(rgb(palette.muted_text))
                     .child(format!(
@@ -181,6 +185,7 @@ impl LumiaApp {
             )
             .child(
                 div()
+                    .flex_none()
                     .flex()
                     .items_center()
                     .gap_3()
@@ -202,6 +207,7 @@ impl LumiaApp {
                 this.child(
                     div()
                         .w_full()
+                        .flex_none()
                         .flex()
                         .flex_col()
                         .gap_2()
@@ -220,6 +226,7 @@ impl LumiaApp {
             .when(has_update, |this| {
                 this.child(
                     div()
+                        .flex_none()
                         .flex()
                         .items_center()
                         .gap_3()
