@@ -10,7 +10,7 @@ use crate::app::LumiaApp;
 use crate::large_image::{large_image_cache_dir, should_decode_large_image};
 use crate::load_state::PreparedImage;
 
-pub(crate) const PREVIEW_CACHE_BYTES: usize = 32 * 1024 * 1024;
+pub(crate) const PREVIEW_CACHE_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Clone)]
 pub(crate) struct CachedPreview {
@@ -157,19 +157,37 @@ pub(crate) struct PreviewPreloadState {
     generation: u64,
     cancellation: Option<DecodeCancellation>,
     queue: VecDeque<PathBuf>,
-    active: bool,
+    active_path: Option<PathBuf>,
 }
 
 impl PreviewPreloadState {
+    /// Reschedule preloads around the current image. Queued and in-flight
+    /// jobs whose path is still wanted are kept running so repeated
+    /// scheduling (or stepping one image at a time) does not discard work
+    /// that is about to become useful.
     pub(crate) fn restart(&mut self, paths: impl IntoIterator<Item = PathBuf>) {
-        self.cancel();
-        let cancellation = DecodeCancellation::default();
+        let mut wanted: Vec<PathBuf> = Vec::new();
         for path in paths {
-            if !self.queue.contains(&path) {
+            if !wanted.contains(&path) {
+                wanted.push(path);
+            }
+        }
+        let active_wanted = self
+            .active_path
+            .as_ref()
+            .is_some_and(|active| wanted.contains(active));
+        if self.active_path.is_some() && !active_wanted {
+            self.cancel();
+        }
+        if self.cancellation.is_none() {
+            self.cancellation = Some(DecodeCancellation::default());
+        }
+        self.queue.retain(|path| wanted.contains(path));
+        for path in wanted {
+            if !self.queue.contains(&path) && self.active_path.as_ref() != Some(&path) {
                 self.queue.push_back(path);
             }
         }
-        self.cancellation = Some(cancellation);
     }
 
     pub(crate) fn cancel(&mut self) {
@@ -178,16 +196,16 @@ impl PreviewPreloadState {
         }
         self.generation = self.generation.wrapping_add(1);
         self.queue.clear();
-        self.active = false;
+        self.active_path = None;
     }
 
     pub(crate) fn next_job(&mut self) -> Option<PreviewPreloadJob> {
-        if self.active {
+        if self.active_path.is_some() {
             return None;
         }
         let path = self.queue.pop_front()?;
         let cancellation = self.cancellation.clone()?;
-        self.active = true;
+        self.active_path = Some(path.clone());
         Some(PreviewPreloadJob {
             generation: self.generation,
             path,
@@ -199,7 +217,7 @@ impl PreviewPreloadState {
         if !self.is_current(generation) {
             return false;
         }
-        self.active = false;
+        self.active_path = None;
         true
     }
 
@@ -263,7 +281,7 @@ impl LumiaApp {
                 continue;
             };
             if path != current
-                && is_jpeg_path(&path)
+                && is_preloadable_path(&path)
                 && !self.preview_cache.contains(&path)
                 && !candidates.contains(&path)
             {
@@ -289,18 +307,29 @@ impl LumiaApp {
                 .background_executor()
                 .spawn(async move {
                     let probe = ImageDocument::probe_layout_from_path(&worker_path).ok()?;
-                    let metadata = probe.document.metadata?;
-                    if !should_decode_large_image(&worker_path, metadata.width, metadata.height) {
+                    if probe.animation.is_some() {
                         return None;
                     }
-                    let decoded = lumia_core::decode_large_image_preview(
-                        &worker_path,
-                        2048,
-                        2048,
-                        &large_image_cache_dir(),
-                        &worker_cancellation,
-                    )
-                    .ok()?;
+                    let metadata = probe.document.metadata?;
+                    let decoded =
+                        if should_decode_large_image(&worker_path, metadata.width, metadata.height)
+                        {
+                            lumia_core::decode_large_image_preview(
+                                &worker_path,
+                                2048,
+                                2048,
+                                &large_image_cache_dir(),
+                                &worker_cancellation,
+                            )
+                            .ok()?
+                        } else {
+                            lumia_core::load_decoded_image_from_path_with_policy(
+                                &worker_path,
+                                lumia_core::DecodePolicy::default(),
+                                &worker_cancellation,
+                            )
+                            .ok()?
+                        };
                     Some((PreparedImage::from_decoded(decoded), metadata, probe.file))
                 })
                 .await;
@@ -339,11 +368,17 @@ fn file_metadata(path: &Path) -> Option<ImageFileMetadata> {
     })
 }
 
-fn is_jpeg_path(path: &Path) -> bool {
+/// Extensions worth preloading: common single-frame raster formats. Animated
+/// containers (gif, apng) and heavy professional/HEIF formats are excluded;
+/// animated files in these extensions are also filtered by the worker probe.
+fn is_preloadable_path(path: &Path) -> bool {
     path.extension()
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| {
-            extension.eq_ignore_ascii_case("jpg") || extension.eq_ignore_ascii_case("jpeg")
+            matches!(
+                extension.to_ascii_lowercase().as_str(),
+                "jpg" | "jpeg" | "png" | "webp" | "bmp" | "tif" | "tiff" | "tga" | "ico"
+            )
         })
 }
 #[cfg(test)]
@@ -436,5 +471,28 @@ mod tests {
         let current = state.next_job().unwrap();
         assert_eq!(current.path, PathBuf::from("new-next.jpg"));
         assert!(state.complete(current.generation));
+    }
+
+    #[test]
+    fn restart_keeps_wanted_jobs_running_and_drops_stale_ones() {
+        let mut state = PreviewPreloadState::default();
+        state.restart([
+            PathBuf::from("next.jpg"),
+            PathBuf::from("prev.jpg"),
+            PathBuf::from("stale.jpg"),
+        ]);
+        let active = state.next_job().unwrap();
+        assert_eq!(active.path, PathBuf::from("next.jpg"));
+
+        // Rescheduling around the same image keeps the in-flight job alive,
+        // drops stale queue entries, and keeps wanted ones queued.
+        state.restart([PathBuf::from("next.jpg"), PathBuf::from("prev.jpg")]);
+        assert!(!active.cancellation.is_cancelled());
+        assert!(state.complete(active.generation));
+
+        let job = state.next_job().unwrap();
+        assert_eq!(job.path, PathBuf::from("prev.jpg"));
+        assert!(state.complete(job.generation));
+        assert!(state.next_job().is_none());
     }
 }

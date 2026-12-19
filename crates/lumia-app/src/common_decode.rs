@@ -13,15 +13,56 @@ enum AnimationEvent {
     Error(lumia_core::ImageLoadError),
 }
 
+/// Display-bounded edge for the fast first-pass decode of medium JPEGs.
+const PROGRESSIVE_PREVIEW_EDGE: u32 = 2048;
+
 impl LumiaApp {
     pub(crate) fn start_current_static_decode(
         &mut self,
         path: PathBuf,
         generation: u64,
         cancellation: DecodeCancellation,
+        progressive: bool,
         cx: &mut Context<Self>,
     ) {
         cx.spawn(async move |this, cx| {
+            if progressive {
+                let preview_path = path.clone();
+                let preview_cancellation = cancellation.clone();
+                let preview = cx
+                    .background_executor()
+                    .spawn(async move {
+                        lumia_core::decode_large_image_preview(
+                            &preview_path,
+                            PROGRESSIVE_PREVIEW_EDGE,
+                            PROGRESSIVE_PREVIEW_EDGE,
+                            &crate::large_image::large_image_cache_dir(),
+                            &preview_cancellation,
+                        )
+                        .ok()
+                        .map(PreparedImage::from_decoded)
+                    })
+                    .await;
+                let should_continue = this
+                    .update(cx, |this, cx| {
+                        if !this.loads.is_current(generation)
+                            || this.image_path() != Some(path.as_path())
+                        {
+                            return false;
+                        }
+                        if let Some(preview) = preview {
+                            this.install_current_image(generation, preview);
+                            this.release_retired_images(None, cx);
+                            cx.notify();
+                        }
+                        true
+                    })
+                    .unwrap_or(false);
+                if !should_continue {
+                    return;
+                }
+            }
+
             let decode_path = path.clone();
             let decode_cancellation = cancellation.clone();
             let decoded = cx
@@ -43,16 +84,124 @@ impl LumiaApp {
                 }
                 match decoded {
                     Ok(image) => {
+                        let cached_image = image.clone();
                         this.install_current_image(generation, image);
                         this.ui.error_message = None;
                         if this.viewer.rotation_quarter_turns() != 0 {
                             this.rebuild_rotated_image(None, cx);
                         }
+                        let cached_metadata = this
+                            .viewer
+                            .document()
+                            .and_then(|document| document.metadata.clone());
+                        let cached_file = this.loads.file_metadata().cloned();
+                        if let (Some(metadata), Some(file)) = (cached_metadata, cached_file) {
+                            this.store_cached_preview(
+                                path.clone(),
+                                cached_image,
+                                metadata,
+                                file,
+                                cx,
+                            );
+                        }
+                        this.release_retired_images(None, cx);
+                        this.schedule_adjacent_preloads(cx);
+                        cx.notify();
                     }
                     Err(lumia_core::ImageLoadError::Cancelled) => return,
-                    Err(error) => this.ui.error_message = Some(format_load_error(&error)),
+                    Err(error) => {
+                        this.ui.error_message = Some(format_load_error(&error));
+                        this.release_retired_images(None, cx);
+                        cx.notify();
+                    }
                 }
-                this.release_retired_images(None, cx);
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn start_current_decode(
+        &mut self,
+        path: PathBuf,
+        generation: u64,
+        heif_bytes: Option<Vec<u8>>,
+        allow_full_decode: bool,
+        cancellation: DecodeCancellation,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(heif_bytes) = heif_bytes else {
+            self.loads.finish_decode(generation);
+            self.ui.error_message = Some("HEIF image bytes are unavailable".into());
+            cx.notify();
+            return;
+        };
+        let heif_bytes = std::sync::Arc::new(heif_bytes);
+        cx.spawn(async move |this, cx| {
+            let preview_bytes = heif_bytes.clone();
+            let preview = cx
+                .background_executor()
+                .spawn(async move {
+                    lumia_core::decode_heic_thumbnail(&preview_bytes)
+                        .ok()
+                        .flatten()
+                        .map(PreparedImage::from_decoded)
+                })
+                .await;
+
+            let should_continue = this
+                .update(cx, |this, cx| {
+                    if !this.loads.is_current(generation)
+                        || this.image_path() != Some(path.as_path())
+                    {
+                        return false;
+                    }
+                    if let Some(preview) = preview {
+                        this.install_current_image(generation, preview);
+                        this.release_retired_images(None, cx);
+                        if this.viewer.rotation_quarter_turns() != 0 {
+                            this.rebuild_rotated_image(None, cx);
+                        }
+                        cx.notify();
+                    }
+                    if !allow_full_decode {
+                        this.loads.finish_decode(generation);
+                    }
+                    true
+                })
+                .unwrap_or(false);
+            if !should_continue || !allow_full_decode {
+                return;
+            }
+
+            let decode_cancellation = cancellation.clone();
+            let full_image = cx
+                .background_executor()
+                .spawn(async move {
+                    lumia_core::decode_heic_with_cancellation(&heif_bytes, &decode_cancellation)
+                        .map(PreparedImage::from_decoded)
+                })
+                .await;
+
+            let _ = this.update(cx, |this, cx| {
+                if !this.loads.finish_decode(generation)
+                    || this.image_path() != Some(path.as_path())
+                {
+                    return;
+                }
+                match full_image {
+                    Ok(image) => {
+                        this.install_current_image(generation, image);
+                        this.release_retired_images(None, cx);
+                        this.ui.error_message = None;
+                        if this.viewer.rotation_quarter_turns() != 0 {
+                            this.rebuild_rotated_image(None, cx);
+                        }
+                    }
+                    Err(_error) if cancellation.is_cancelled() => return,
+                    Err(error) => {
+                        this.ui.error_message = Some(format_load_error(&error));
+                    }
+                }
                 cx.notify();
             });
         })
@@ -142,6 +291,7 @@ impl LumiaApp {
                                         path.clone(),
                                         generation,
                                         cancellation.clone(),
+                                        false,
                                         cx,
                                     );
                                 } else {

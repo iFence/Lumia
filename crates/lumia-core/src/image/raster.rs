@@ -4,16 +4,34 @@ use super::{decode_heic, DecodeCancellation, DecodePolicy, DecodedImage, ImageLo
 use crate::settings::ResampleFilter;
 
 pub fn decoded_image_from_rgba(
+    rgba: Vec<u8>,
+    width: u32,
+    height: u32,
+) -> Result<DecodedImage, ImageLoadError> {
+    decoded_image_from_rgba_with_cancellation(rgba, width, height, &DecodeCancellation::default())
+}
+
+/// Pixels between cancellation checks while swapping channel order. Keeps
+/// rapid navigation from burning CPU on a buffer nobody will display.
+const RGBA_SWAP_PIXELS_PER_CHECK: usize = 1 << 20;
+
+pub fn decoded_image_from_rgba_with_cancellation(
     mut rgba: Vec<u8>,
     width: u32,
     height: u32,
+    cancellation: &DecodeCancellation,
 ) -> Result<DecodedImage, ImageLoadError> {
     let expected_len = pixel_buffer_len(width, height)?;
     if rgba.len() != expected_len {
         return Err(invalid_buffer_length("RGBA"));
     }
-    for pixel in rgba.chunks_exact_mut(4) {
-        pixel.swap(0, 2);
+    for chunk in rgba.chunks_mut(RGBA_SWAP_PIXELS_PER_CHECK * 4) {
+        if cancellation.is_cancelled() {
+            return Err(ImageLoadError::Cancelled);
+        }
+        for pixel in chunk.chunks_exact_mut(4) {
+            pixel.swap(0, 2);
+        }
     }
     Ok(DecodedImage {
         pixels_bgra8: rgba,
@@ -108,7 +126,7 @@ pub fn load_decoded_image_from_path_with_policy(
     let rgba = image.to_rgba8();
     let width = rgba.width();
     let height = rgba.height();
-    decoded_image_from_rgba(rgba.into_raw(), width, height)
+    decoded_image_from_rgba_with_cancellation(rgba.into_raw(), width, height, cancellation)
 }
 
 fn validate_output_size(width: u32, height: u32, limit: u64) -> Result<(), ImageLoadError> {

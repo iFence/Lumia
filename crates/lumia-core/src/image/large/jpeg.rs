@@ -35,9 +35,9 @@ pub(super) fn decode_jpeg_preview(
     }
     let info = decoder.info().ok_or(LargeImageError::InvalidPixelData)?;
     let pixels_bgra8 = match info.pixel_format {
-        PixelFormat::L8 => l8_to_bgra(&decoded)?,
-        PixelFormat::RGB24 => rgb_to_bgra(&decoded)?,
-        PixelFormat::CMYK32 => cmyk_to_bgra(&decoded)?,
+        PixelFormat::L8 => l8_to_bgra(&decoded, cancellation)?,
+        PixelFormat::RGB24 => rgb_to_bgra(&decoded, cancellation)?,
+        PixelFormat::CMYK32 => cmyk_to_bgra(&decoded, cancellation)?,
         PixelFormat::L16 => return Ok(None),
     };
     validate_output_len(
@@ -90,19 +90,33 @@ fn div_ceil(value: u32, divisor: u32) -> u32 {
     value / divisor + u32::from(value % divisor != 0)
 }
 
-fn l8_to_bgra(input: &[u8]) -> Result<Vec<u8>, LargeImageError> {
+/// Pixels between cancellation checks in the per-pixel color conversions.
+const CONVERSION_PIXELS_PER_CHECK: usize = 1 << 20;
+
+fn l8_to_bgra(input: &[u8], cancellation: &DecodeCancellation) -> Result<Vec<u8>, LargeImageError> {
     let capacity = input
         .len()
         .checked_mul(4)
         .ok_or(LargeImageError::SizeOverflow)?;
     let mut output = vec![0_u8; capacity];
-    for (&value, pixel) in input.iter().zip(output.chunks_exact_mut(4)) {
-        pixel.copy_from_slice(&[value, value, value, 255]);
+    for (input_chunk, output_chunk) in input
+        .chunks(CONVERSION_PIXELS_PER_CHECK)
+        .zip(output.chunks_mut(CONVERSION_PIXELS_PER_CHECK * 4))
+    {
+        if cancellation.is_cancelled() {
+            return Err(LargeImageError::Cancelled);
+        }
+        for (&value, pixel) in input_chunk.iter().zip(output_chunk.chunks_exact_mut(4)) {
+            pixel.copy_from_slice(&[value, value, value, 255]);
+        }
     }
     Ok(output)
 }
 
-fn rgb_to_bgra(input: &[u8]) -> Result<Vec<u8>, LargeImageError> {
+fn rgb_to_bgra(
+    input: &[u8],
+    cancellation: &DecodeCancellation,
+) -> Result<Vec<u8>, LargeImageError> {
     let pixels = input
         .len()
         .checked_div(3)
@@ -110,13 +124,27 @@ fn rgb_to_bgra(input: &[u8]) -> Result<Vec<u8>, LargeImageError> {
         .ok_or(LargeImageError::InvalidPixelData)?;
     let capacity = pixels.checked_mul(4).ok_or(LargeImageError::SizeOverflow)?;
     let mut output = vec![0_u8; capacity];
-    for (source, destination) in input.chunks_exact(3).zip(output.chunks_exact_mut(4)) {
-        destination.copy_from_slice(&[source[2], source[1], source[0], 255]);
+    for (input_chunk, output_chunk) in input
+        .chunks(CONVERSION_PIXELS_PER_CHECK * 3)
+        .zip(output.chunks_mut(CONVERSION_PIXELS_PER_CHECK * 4))
+    {
+        if cancellation.is_cancelled() {
+            return Err(LargeImageError::Cancelled);
+        }
+        for (source, destination) in input_chunk
+            .chunks_exact(3)
+            .zip(output_chunk.chunks_exact_mut(4))
+        {
+            destination.copy_from_slice(&[source[2], source[1], source[0], 255]);
+        }
     }
     Ok(output)
 }
 
-fn cmyk_to_bgra(input: &[u8]) -> Result<Vec<u8>, LargeImageError> {
+fn cmyk_to_bgra(
+    input: &[u8],
+    cancellation: &DecodeCancellation,
+) -> Result<Vec<u8>, LargeImageError> {
     let pixels = input
         .len()
         .checked_div(4)
@@ -124,12 +152,23 @@ fn cmyk_to_bgra(input: &[u8]) -> Result<Vec<u8>, LargeImageError> {
         .ok_or(LargeImageError::InvalidPixelData)?;
     let capacity = pixels.checked_mul(4).ok_or(LargeImageError::SizeOverflow)?;
     let mut output = vec![0_u8; capacity];
-    for (source, destination) in input.chunks_exact(4).zip(output.chunks_exact_mut(4)) {
-        let key = 255_u16.saturating_sub(u16::from(source[3]));
-        let red = ((255_u16.saturating_sub(u16::from(source[0]))) * key / 255) as u8;
-        let green = ((255_u16.saturating_sub(u16::from(source[1]))) * key / 255) as u8;
-        let blue = ((255_u16.saturating_sub(u16::from(source[2]))) * key / 255) as u8;
-        destination.copy_from_slice(&[blue, green, red, 255]);
+    for (input_chunk, output_chunk) in input
+        .chunks(CONVERSION_PIXELS_PER_CHECK * 4)
+        .zip(output.chunks_mut(CONVERSION_PIXELS_PER_CHECK * 4))
+    {
+        if cancellation.is_cancelled() {
+            return Err(LargeImageError::Cancelled);
+        }
+        for (source, destination) in input_chunk
+            .chunks_exact(4)
+            .zip(output_chunk.chunks_exact_mut(4))
+        {
+            let key = 255_u16.saturating_sub(u16::from(source[3]));
+            let red = ((255_u16.saturating_sub(u16::from(source[0]))) * key / 255) as u8;
+            let green = ((255_u16.saturating_sub(u16::from(source[1]))) * key / 255) as u8;
+            let blue = ((255_u16.saturating_sub(u16::from(source[2]))) * key / 255) as u8;
+            destination.copy_from_slice(&[blue, green, red, 255]);
+        }
     }
     Ok(output)
 }
@@ -154,19 +193,27 @@ mod tests {
 
     #[test]
     fn color_conversions_output_bgra() {
-        assert_eq!(l8_to_bgra(&[17]).unwrap(), [17, 17, 17, 255]);
-        assert_eq!(rgb_to_bgra(&[10, 20, 30]).unwrap(), [30, 20, 10, 255]);
-        assert_eq!(cmyk_to_bgra(&[255, 0, 0, 255]).unwrap(), [0, 0, 0, 255]);
+        let cancellation = DecodeCancellation::default();
+        assert_eq!(l8_to_bgra(&[17], &cancellation).unwrap(), [17, 17, 17, 255]);
+        assert_eq!(
+            rgb_to_bgra(&[10, 20, 30], &cancellation).unwrap(),
+            [30, 20, 10, 255]
+        );
+        assert_eq!(
+            cmyk_to_bgra(&[255, 0, 0, 255], &cancellation).unwrap(),
+            [0, 0, 0, 255]
+        );
     }
 
     #[test]
     fn malformed_color_buffers_are_rejected() {
+        let cancellation = DecodeCancellation::default();
         assert!(matches!(
-            rgb_to_bgra(&[1, 2]),
+            rgb_to_bgra(&[1, 2], &cancellation),
             Err(LargeImageError::InvalidPixelData)
         ));
         assert!(matches!(
-            cmyk_to_bgra(&[1, 2, 3]),
+            cmyk_to_bgra(&[1, 2, 3], &cancellation),
             Err(LargeImageError::InvalidPixelData)
         ));
     }

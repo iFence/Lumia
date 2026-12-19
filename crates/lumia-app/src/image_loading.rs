@@ -1,11 +1,12 @@
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use gpui_kit::{Context, Window};
 use lumia_core::{FolderNavigation, ImageDocument};
 
 use crate::app::LumiaApp;
-use crate::image_decode_policy::should_use_large_image_decode;
+use crate::image_decode_policy::{
+    should_use_large_image_decode, should_use_progressive_static_decode,
+};
 use crate::large_image::large_image_cache_dir;
 use crate::load_state::PreparedImage;
 use crate::professional_decode::is_professional_path;
@@ -58,13 +59,21 @@ impl LumiaApp {
             self.loads
                 .set_source_dimensions(generation, Some((metadata.width, metadata.height)));
             self.loads.set_file_metadata(cached.file().clone());
+            // Only images on the tiling path own a large-image session;
+            // cached static decodes are already full quality.
+            let is_large =
+                should_use_large_image_decode(&path, metadata.width, metadata.height, None);
             if let Some(document) = self.viewer.document_mut() {
                 document.metadata = Some(metadata);
             }
-            self.large_image
-                .begin(path.clone(), generation, cancellation);
-            self.install_current_image(generation, cached.image());
-            self.large_image.mark_preview_ready(generation);
+            if is_large {
+                self.large_image
+                    .begin(path.clone(), generation, cancellation);
+                self.install_current_image(generation, cached.image());
+                self.large_image.mark_preview_ready(generation);
+            } else {
+                self.install_current_image(generation, cached.image());
+            }
             self.loads.finish_decode(generation);
             self.ui.error_message = None;
             self.start_exif_metadata_load(path.clone(), generation, cx);
@@ -116,6 +125,15 @@ impl LumiaApp {
                     let needs_large_image_decode =
                         probe.document.metadata.as_ref().is_some_and(|metadata| {
                             should_use_large_image_decode(
+                                &path,
+                                metadata.width,
+                                metadata.height,
+                                animation,
+                            )
+                        });
+                    let progressive_static =
+                        probe.document.metadata.as_ref().is_some_and(|metadata| {
+                            should_use_progressive_static_decode(
                                 &path,
                                 metadata.width,
                                 metadata.height,
@@ -186,6 +204,7 @@ impl LumiaApp {
                             path.clone(),
                             generation,
                             cancellation.clone(),
+                            progressive_static,
                             cx,
                         );
                     }
@@ -373,94 +392,6 @@ impl LumiaApp {
                             generation,
                             format_large_image_error(this.settings.language, &error),
                         );
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    fn start_current_decode(
-        &mut self,
-        path: PathBuf,
-        generation: u64,
-        heif_bytes: Option<Vec<u8>>,
-        allow_full_decode: bool,
-        cancellation: lumia_core::DecodeCancellation,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(heif_bytes) = heif_bytes else {
-            self.loads.finish_decode(generation);
-            self.ui.error_message = Some("HEIF image bytes are unavailable".into());
-            cx.notify();
-            return;
-        };
-        let heif_bytes = Arc::new(heif_bytes);
-        cx.spawn(async move |this, cx| {
-            let preview_bytes = heif_bytes.clone();
-            let preview = cx
-                .background_executor()
-                .spawn(async move {
-                    lumia_core::decode_heic_thumbnail(&preview_bytes)
-                        .ok()
-                        .flatten()
-                        .map(PreparedImage::from_decoded)
-                })
-                .await;
-
-            let should_continue = this
-                .update(cx, |this, cx| {
-                    if !this.loads.is_current(generation)
-                        || this.image_path() != Some(path.as_path())
-                    {
-                        return false;
-                    }
-                    if let Some(preview) = preview {
-                        this.install_current_image(generation, preview);
-                        this.release_retired_images(None, cx);
-                        if this.viewer.rotation_quarter_turns() != 0 {
-                            this.rebuild_rotated_image(None, cx);
-                        }
-                        cx.notify();
-                    }
-                    if !allow_full_decode {
-                        this.loads.finish_decode(generation);
-                    }
-                    true
-                })
-                .unwrap_or(false);
-            if !should_continue || !allow_full_decode {
-                return;
-            }
-
-            let decode_cancellation = cancellation.clone();
-            let full_image = cx
-                .background_executor()
-                .spawn(async move {
-                    lumia_core::decode_heic_with_cancellation(&heif_bytes, &decode_cancellation)
-                        .map(PreparedImage::from_decoded)
-                })
-                .await;
-
-            let _ = this.update(cx, |this, cx| {
-                if !this.loads.finish_decode(generation)
-                    || this.image_path() != Some(path.as_path())
-                {
-                    return;
-                }
-                match full_image {
-                    Ok(image) => {
-                        this.install_current_image(generation, image);
-                        this.release_retired_images(None, cx);
-                        this.ui.error_message = None;
-                        if this.viewer.rotation_quarter_turns() != 0 {
-                            this.rebuild_rotated_image(None, cx);
-                        }
-                    }
-                    Err(_error) if cancellation.is_cancelled() => return,
-                    Err(error) => {
-                        this.ui.error_message = Some(format_load_error(&error));
                     }
                 }
                 cx.notify();
