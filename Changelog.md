@@ -7,6 +7,14 @@ Conventions:
 - The content below the heading is what appears in the in-app update dialog
 - End each version section with `---` or by starting the next version heading
 
+## Unreleased
+
+### 🐛 Bug Fixes
+- **No input pass-through in floating panels**: scrolling or clicking the hover-revealed folder browser and image info panel no longer pans or zooms the image underneath.
+- **Windows file-open activation**: double-clicking an image in File Explorer now brings the opened Lumia window to the foreground.
+
+---
+
 ## v0.2.4
 
 ### ✨ New Features

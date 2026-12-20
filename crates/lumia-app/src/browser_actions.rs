@@ -191,7 +191,7 @@ impl LumiaApp {
     }
 
     pub(crate) fn render_folder_browser(&self, palette: Palette) -> gpui_kit::AnyElement {
-        use gpui_kit::{div, px, rgb, IntoElement, ParentElement, Styled};
+        use gpui_kit::{div, px, rgb, InteractiveElement, IntoElement, ParentElement, Styled};
 
         if !self.folder_browser_visible() {
             return div().into_any_element();
@@ -207,11 +207,16 @@ impl LumiaApp {
         if self.folder_browser_pinned() {
             panel.into_any_element()
         } else {
+            // The hover browser floats over the viewer. Occlude the image
+            // beneath it and terminate wheel bubbling so scrolling the file
+            // list cannot zoom the image behind the panel.
             panel
                 .absolute()
                 .left_0()
                 .top_0()
                 .bottom_0()
+                .occlude()
+                .on_scroll(|_, _, cx| cx.stop_propagation())
                 .into_any_element()
         }
     }

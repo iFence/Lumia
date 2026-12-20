@@ -22,6 +22,11 @@ impl LumiaApp {
                 let close_tooltip = tr(language, TextKey::CloseImageInfo);
                 div()
                     .id("image-info-overlay")
+                    // The floating panel sits above the viewer surface. Block
+                    // pointer interactions and wheel bubbling so using the
+                    // panel cannot pan or zoom the image underneath it.
+                    .occlude()
+                    .on_scroll(|_, _, cx| cx.stop_propagation())
                     .absolute()
                     .top_4()
                     .left_4()

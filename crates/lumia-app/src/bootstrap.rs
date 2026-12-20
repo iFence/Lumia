@@ -73,6 +73,10 @@ pub(crate) fn open_viewer_window(initial_path: Option<PathBuf>, cx: &mut App) {
                 // copy when offline.
                 app.load_community_index(false, cx);
             });
+            // `App::activate` is a no-op on Windows. Activate the window that
+            // received this launch directly so file-open requests can replace
+            // Explorer as the foreground application.
+            window.activate_window();
             view
         },
     )

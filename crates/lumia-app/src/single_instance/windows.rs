@@ -14,11 +14,12 @@ use windows_sys::Win32::Foundation::{
 };
 use windows_sys::Win32::Storage::FileSystem::PIPE_ACCESS_DUPLEX;
 use windows_sys::Win32::System::Pipes::{
-    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE,
-    PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
+    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeServerProcessId,
+    PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
 };
 use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows_sys::Win32::System::Threading::{CreateMutexW, GetCurrentProcessId};
+use windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 
 use super::{serve_connection, write_request, InstanceRequest, ACK};
 
@@ -139,6 +140,7 @@ fn forward_with_retry(pipe_name: &str, request: &InstanceRequest) -> anyhow::Res
     for _ in 0..FORWARD_ATTEMPTS {
         match OpenOptions::new().read(true).write(true).open(pipe_name) {
             Ok(mut stream) => {
+                allow_primary_to_activate(&stream);
                 write_request(&mut stream, request)
                     .context("failed to send request to the running Lumia instance")?;
                 let mut ack = [0_u8; 1];
@@ -159,4 +161,18 @@ fn forward_with_retry(pipe_name: &str, request: &InstanceRequest) -> anyhow::Res
     }
     Err(last_error.unwrap_or_else(|| io::Error::other("instance pipe unavailable")))
         .context("failed to connect to the running Lumia instance")
+}
+
+/// The secondary process was launched by the foreground application (normally
+/// Explorer), so it can transfer that launch's foreground permission to the
+/// already-running instance before asking it to open a window.
+fn allow_primary_to_activate(stream: &File) {
+    let mut server_process_id = 0;
+    let server_found =
+        unsafe { GetNamedPipeServerProcessId(stream.as_raw_handle(), &mut server_process_id) };
+    if server_found != 0 {
+        unsafe {
+            AllowSetForegroundWindow(server_process_id);
+        }
+    }
 }
