@@ -1,4 +1,4 @@
-use std::rc::Rc;
+use std::{path::PathBuf, rc::Rc};
 
 use gpui_kit::{Action, App, Context, KeyBinding, KeyBindingContextPredicate, Window};
 use lumia_core::{default_shortcuts, Language, ResampleFilter, ShortcutId, ThemeAccent};
@@ -39,6 +39,44 @@ impl LumiaApp {
         self.settings.resample_filter = filter;
         let _ = save_settings(&self.settings);
         cx.notify();
+    }
+
+    pub(crate) fn set_url_download_directory(
+        &mut self,
+        directory: Option<PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings.url_download_directory = directory;
+        let _ = save_settings(&self.settings);
+        cx.notify();
+    }
+
+    pub(crate) fn choose_url_download_directory(&mut self, cx: &mut Context<Self>) {
+        let initial_directory = self
+            .settings
+            .url_download_directory
+            .clone()
+            .filter(|path| path.is_dir());
+        let handle = self.self_handle.clone();
+        cx.spawn(async move |_this, cx| {
+            let selected = cx
+                .background_executor()
+                .spawn(async move {
+                    let mut dialog = rfd::FileDialog::new();
+                    if let Some(directory) = initial_directory {
+                        dialog = dialog.set_directory(directory);
+                    }
+                    dialog.pick_folder()
+                })
+                .await;
+            let Some(directory) = selected else {
+                return;
+            };
+            let _ = handle.update(cx, |this, cx| {
+                this.set_url_download_directory(Some(directory), cx);
+            });
+        })
+        .detach();
     }
 
     pub(crate) fn apply_selected_language(

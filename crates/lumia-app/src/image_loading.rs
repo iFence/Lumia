@@ -114,7 +114,8 @@ impl LumiaApp {
                             this.loads.finish_decode(generation);
                             this.clear_displayed_images();
                             this.release_retired_images(None, cx);
-                            this.ui.error_message = Some(format_load_error(&error));
+                            this.ui.error_message =
+                                Some(format_load_error(this.settings.language, &error));
                             cx.notify();
                             return false;
                         }

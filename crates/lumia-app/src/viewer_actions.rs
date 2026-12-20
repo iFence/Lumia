@@ -1,12 +1,7 @@
-use std::io::Write;
-use std::path::PathBuf;
-use std::sync::Arc;
-
 use gpui_kit::component::dialog::DialogButtonProps;
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::WindowExt;
+use gpui_kit::component::{FocusableExt, WindowExt};
 use gpui_kit::{AppContext, Context, Focusable, ParentElement, Pixels, Point, Window};
-use http_client::{AsyncBody, HttpClient};
 use lumia_core::{
     load_decoded_image_from_path, rotate_bgra8, rotate_decoded_image, supported_image_extensions,
     FitMode,
@@ -15,6 +10,7 @@ use lumia_core::{
 use crate::app::LumiaApp;
 use crate::i18n::{tr, TextKey};
 use crate::load_state::PreparedImage;
+use crate::url_download::download_image;
 use crate::{
     CloseComparison, CompareImages, OpenFile, RotateClockwise, RotateCounterClockwise,
     ToggleComparisonTarget, ZoomFit, ZoomIn, ZoomOut,
@@ -123,6 +119,7 @@ impl LumiaApp {
         let url_input_for_ok = url_input.clone();
         let url_input_for_content = url_input.clone();
         let url_input_focus = url_input.focus_handle(cx);
+        let url_download_directory = self.settings.url_download_directory.clone();
         window.open_dialog(cx, move |dialog, _, _| {
             let url_input_for_ok = url_input_for_ok.clone();
             let url_input_for_content = url_input_for_content.clone();
@@ -140,6 +137,7 @@ impl LumiaApp {
                 .on_ok({
                     let url_input = url_input_for_ok;
                     let self_handle = self_handle.clone();
+                    let url_download_directory = url_download_directory.clone();
                     move |_, _window, cx| {
                         let url = url_input.read(cx).value().trim().to_string();
                         if !url.starts_with("http://") && !url.starts_with("https://") {
@@ -153,34 +151,45 @@ impl LumiaApp {
                         }
                         let handle = self_handle.clone();
                         let client = cx.http_client();
-                        cx.spawn(async move |cx| match download_image(&client, &url).await {
-                            Ok(path) => {
-                                let _ = handle.update(cx, |this, cx| {
-                                    this.load_image(path, None, cx);
-                                    cx.notify();
-                                });
-                            }
-                            Err(error) => {
-                                let _ = handle.update(cx, |this, cx| {
-                                    this.ui.error_message = Some(
-                                        format!(
-                                            "{}: {error:#}",
-                                            tr(
-                                                this.settings.language,
-                                                TextKey::OpenUrlDownloadFailed
+                        let url_download_directory = url_download_directory.clone();
+                        cx.spawn(async move |cx| {
+                            match download_image(&client, &url, url_download_directory).await {
+                                Ok(path) => {
+                                    let _ = handle.update(cx, |this, cx| {
+                                        this.load_image(path, None, cx);
+                                        cx.notify();
+                                    });
+                                }
+                                Err(error) => {
+                                    let _ = handle.update(cx, |this, cx| {
+                                        this.ui.error_message = Some(
+                                            format!(
+                                                "{}: {error:#}",
+                                                tr(
+                                                    this.settings.language,
+                                                    TextKey::OpenUrlDownloadFailed
+                                                )
                                             )
-                                        )
-                                        .into(),
-                                    );
-                                    cx.notify();
-                                });
+                                            .into(),
+                                        );
+                                        cx.notify();
+                                    });
+                                }
                             }
                         })
                         .detach();
                         true
                     }
                 })
-                .content(move |content, _, _| content.child(Input::new(&url_input_for_content)))
+                .content(move |content, _, _| {
+                    content.child(
+                        Input::new(&url_input_for_content)
+                            // The dialog opens with this field focused. Keep the normal
+                            // input border without the accent focus halo, which otherwise
+                            // reads like a permanent glow while the dialog is open.
+                            .focus_ring(false),
+                    )
+                })
         });
         url_input_focus.focus(window, cx);
     }
@@ -420,49 +429,5 @@ impl LumiaApp {
         .map(PreparedImage::from_decoded);
         self.loads.set_rotated_image(rotated, turns);
         self.release_retired_images(current_window, cx);
-    }
-}
-
-async fn download_image(client: &Arc<dyn HttpClient>, url: &str) -> anyhow::Result<PathBuf> {
-    let response = client.get(url, AsyncBody::from(()), true).await?;
-    if !response.status().is_success() {
-        anyhow::bail!("http status {}", response.status());
-    }
-    let (_, mut body) = response.into_parts();
-    let mut bytes = Vec::new();
-    futures::io::AsyncReadExt::read_to_end(&mut body, &mut bytes).await?;
-
-    let extension = extension_for_bytes(&bytes)
-        .unwrap_or_else(|| extension_from_url(url).unwrap_or_else(|| "png".into()));
-    let mut temp = std::env::temp_dir();
-    temp.push(format!("lumia-url-{}.{}", std::process::id(), extension));
-    let mut file = std::fs::File::create(&temp)?;
-    file.write_all(&bytes)?;
-    Ok(temp)
-}
-
-fn extension_from_url(url: &str) -> Option<String> {
-    let path = url.split('?').next().unwrap_or(url);
-    let name = path.rsplit('/').next()?;
-    let extension = name.rsplit('.').next()?;
-    if extension.is_empty() || extension == name {
-        return None;
-    }
-    if lumia_core::is_supported_image_extension(extension) {
-        Some(extension.to_ascii_lowercase())
-    } else {
-        None
-    }
-}
-
-fn extension_for_bytes(bytes: &[u8]) -> Option<String> {
-    match bytes {
-        b if b.starts_with(b"\x89PNG") => Some("png".into()),
-        b if b.len() >= 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF => Some("jpg".into()),
-        b if b.starts_with(b"GIF87a") || b.starts_with(b"GIF89a") => Some("gif".into()),
-        b if b.starts_with(b"RIFF") && b.len() >= 12 && &b[8..12] == b"WEBP" => Some("webp".into()),
-        b if b.starts_with(b"BM") => Some("bmp".into()),
-        b if b.starts_with(b"%PDF") => Some("pdf".into()),
-        _ => None,
     }
 }

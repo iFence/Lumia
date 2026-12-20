@@ -1,6 +1,7 @@
 use gpui_kit::component::switch::Switch;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
-    div, Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
+    div, rgb, Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
     Styled, Window,
 };
 use lumia_core::{Language, ResampleFilter, ThemeAccent};
@@ -8,21 +9,30 @@ use lumia_core::{Language, ResampleFilter, ThemeAccent};
 use crate::app::LumiaApp;
 use crate::i18n::{tr, TextKey};
 use crate::settings_ui::{language_text_key, resample_filter_text_key, theme_accent_text_key};
-use crate::widgets::{settings_dropdown_button, settings_label};
+use crate::url_download::effective_url_download_directory;
+use crate::widgets::{settings_action_button, settings_dropdown_button, settings_label};
 use crate::{SelectLanguage, SelectResampleFilter, SelectThemeAccent};
 
 impl LumiaApp {
     pub(crate) fn render_general_settings(
         &self,
-        _window: &Window,
+        window: &Window,
         _cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let language = self.settings.language;
+        let palette = self.palette(window);
         let selected_language = self.settings.language;
         let selected_accent = self.settings.theme_accent;
         let selected_filter = self.settings.resample_filter;
         let check_updates_on_startup = self.settings.check_updates_on_startup;
+        let configured_download_directory = self.settings.url_download_directory.as_deref();
+        let using_default_download_directory = configured_download_directory.is_none();
+        let download_directory = effective_url_download_directory(configured_download_directory);
+        let download_directory_display = download_directory.display().to_string();
+        let download_directory_tooltip = download_directory_display.clone();
         let self_handle = self.self_handle.clone();
+        let choose_download_directory_handle = self.self_handle.clone();
+        let reset_download_directory_handle = self.self_handle.clone();
 
         div()
             .id("settings-general")
@@ -60,6 +70,70 @@ impl LumiaApp {
                             )
                         },
                     )),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_4()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .child(tr(language, TextKey::UrlDownloadDirectory)),
+                            )
+                            .child(
+                                div()
+                                    .id("settings-url-download-directory-path")
+                                    .truncate()
+                                    .text_xs()
+                                    .text_color(rgb(palette.muted_text))
+                                    .tooltip(move |window, cx| {
+                                        Tooltip::new(download_directory_tooltip.clone())
+                                            .build(window, cx)
+                                    })
+                                    .child(download_directory_display),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(settings_action_button(
+                                "settings-url-download-directory-choose",
+                                tr(language, TextKey::ChooseFolder),
+                                false,
+                                false,
+                                move |_, _, cx| {
+                                    let _ =
+                                        choose_download_directory_handle.update(cx, |this, cx| {
+                                            this.choose_url_download_directory(cx);
+                                        });
+                                },
+                            ))
+                            .child(settings_action_button(
+                                "settings-url-download-directory-default",
+                                tr(language, TextKey::UseDefaultFolder),
+                                false,
+                                using_default_download_directory,
+                                move |_, _, cx| {
+                                    let _ =
+                                        reset_download_directory_handle.update(cx, |this, cx| {
+                                            this.set_url_download_directory(None, cx);
+                                        });
+                                },
+                            )),
+                    ),
             )
             .child(
                 div()

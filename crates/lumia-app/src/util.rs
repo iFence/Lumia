@@ -59,22 +59,20 @@ pub(crate) fn format_modified_time(modified: std::time::SystemTime) -> String {
     }
 }
 
-pub(crate) fn format_load_error(error: &ImageLoadError) -> String {
-    match error {
-        ImageLoadError::UnsupportedExtension(extension) => {
-            format!("Unsupported image format: .{extension}")
+pub(crate) fn format_load_error(language: Language, error: &ImageLoadError) -> String {
+    let key = match error {
+        ImageLoadError::UnsupportedExtension(_) => TextKey::ImageLoadUnsupportedFormat,
+        ImageLoadError::MissingExtension(_) => TextKey::ImageLoadMissingExtension,
+        ImageLoadError::NotFound(_) => TextKey::ImageLoadNotFound,
+        ImageLoadError::NotAFile(_) => TextKey::ImageLoadNotAFile,
+        ImageLoadError::Metadata { .. } | ImageLoadError::HeifMetadata { .. } => {
+            TextKey::ImageLoadInvalid
         }
-        ImageLoadError::MissingExtension(_) => "The selected file has no extension".to_string(),
-        ImageLoadError::NotFound(_) => "The selected file no longer exists".to_string(),
-        ImageLoadError::NotAFile(_) => "The selected path is not a file".to_string(),
-        ImageLoadError::Metadata { .. }
-        | ImageLoadError::HeifMetadata { .. }
-        | ImageLoadError::Io { .. } => "Could not read image metadata".to_string(),
-        ImageLoadError::Cancelled => "Image loading was cancelled".to_string(),
-        ImageLoadError::MemoryLimit { .. } => {
-            "This image exceeds the configured memory limit".to_string()
-        }
-    }
+        ImageLoadError::Io { .. } => TextKey::ImageLoadIo,
+        ImageLoadError::Cancelled => TextKey::ImageLoadCancelled,
+        ImageLoadError::MemoryLimit { .. } => TextKey::ImageLoadMemoryLimit,
+    };
+    tr(language, key).to_string()
 }
 
 pub(crate) fn format_large_image_error(language: Language, error: &LargeImageError) -> String {
@@ -200,6 +198,32 @@ mod tests {
         assert_eq!(
             format_large_image_error(Language::Chinese, &LargeImageError::InvalidPixelData),
             "无法解码这张超大图片"
+        );
+    }
+
+    #[test]
+    fn load_errors_are_friendly_and_localized() {
+        let invalid = ImageLoadError::HeifMetadata {
+            path: PathBuf::from("broken.heic"),
+            message: "invalid header".into(),
+        };
+        assert_eq!(
+            format_load_error(Language::English, &invalid),
+            "This image could not be opened. The file may be damaged or is not a valid image."
+        );
+        assert_eq!(
+            format_load_error(Language::Chinese, &invalid),
+            "无法打开这张图片。文件可能已损坏，或不是有效的图片"
+        );
+        assert!(!format_load_error(Language::Chinese, &invalid).contains("metadata"));
+
+        let io_error = ImageLoadError::Io {
+            path: PathBuf::from("photo.png"),
+            source: io::Error::new(io::ErrorKind::PermissionDenied, "access denied"),
+        };
+        assert_eq!(
+            format_load_error(Language::Chinese, &io_error),
+            "无法读取这张图片文件。请检查文件是否可访问后重试"
         );
     }
 }

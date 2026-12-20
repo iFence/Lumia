@@ -110,7 +110,8 @@ impl LumiaApp {
                     }
                     Err(lumia_core::ImageLoadError::Cancelled) => return,
                     Err(error) => {
-                        this.ui.error_message = Some(format_load_error(&error));
+                        this.ui.error_message =
+                            Some(format_load_error(this.settings.language, &error));
                         this.release_retired_images(None, cx);
                         cx.notify();
                     }
@@ -199,7 +200,8 @@ impl LumiaApp {
                     }
                     Err(_error) if cancellation.is_cancelled() => return,
                     Err(error) => {
-                        this.ui.error_message = Some(format_load_error(&error));
+                        this.ui.error_message =
+                            Some(format_load_error(this.settings.language, &error));
                     }
                 }
                 cx.notify();
@@ -296,7 +298,8 @@ impl LumiaApp {
                                     );
                                 } else {
                                     this.loads.finish_decode(generation);
-                                    this.ui.error_message = Some(format_load_error(&error));
+                                    this.ui.error_message =
+                                        Some(format_load_error(this.settings.language, &error));
                                 }
                                 cx.notify();
                                 false

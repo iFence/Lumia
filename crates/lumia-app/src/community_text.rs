@@ -29,16 +29,16 @@ pub(crate) fn tr_community(language: Language, key: CommunityTextKey) -> &'stati
     match language {
         Language::English => match key {
             CommunityTextKey::CommunityPluginsDescription => {
-                "Browse and install community plugins signed by the official Lumia key."
+                "Browse and install community plugins signed by the official Lumia key"
             }
             CommunityTextKey::Community => "Community",
             CommunityTextKey::Installed => "Installed",
             CommunityTextKey::CommunitySearchPlaceholder => "Search plugins…",
             CommunityTextKey::RefreshPlugins => "Refresh",
             CommunityTextKey::CommunityLoading => "Loading plugin index…",
-            CommunityTextKey::CommunityLoadFailed => "Could not load the plugin index.",
+            CommunityTextKey::CommunityLoadFailed => "Could not load the plugin index",
             CommunityTextKey::CommunityOffline => "Showing the cached plugin list from",
-            CommunityTextKey::NoCommunityResults => "No plugins match your search.",
+            CommunityTextKey::NoCommunityResults => "No plugins match your search",
             CommunityTextKey::CommunityInstall => "Install",
             CommunityTextKey::CommunityUpdate => "Update",
             CommunityTextKey::CommunityInstalled => "Installed",
@@ -49,16 +49,16 @@ pub(crate) fn tr_community(language: Language, key: CommunityTextKey) -> &'stati
         },
         Language::Chinese => match key {
             CommunityTextKey::CommunityPluginsDescription => {
-                "浏览并安装由官方 Lumia 密钥签名的社区插件。"
+                "浏览并安装由官方 Lumia 密钥签名的社区插件"
             }
             CommunityTextKey::Community => "社区",
             CommunityTextKey::Installed => "已安装",
             CommunityTextKey::CommunitySearchPlaceholder => "搜索插件…",
             CommunityTextKey::RefreshPlugins => "刷新",
             CommunityTextKey::CommunityLoading => "正在加载插件索引…",
-            CommunityTextKey::CommunityLoadFailed => "无法加载插件索引。",
+            CommunityTextKey::CommunityLoadFailed => "无法加载插件索引",
             CommunityTextKey::CommunityOffline => "显示缓存的插件列表（来自",
-            CommunityTextKey::NoCommunityResults => "没有与搜索匹配的插件。",
+            CommunityTextKey::NoCommunityResults => "没有与搜索匹配的插件",
             CommunityTextKey::CommunityInstall => "安装",
             CommunityTextKey::CommunityUpdate => "更新",
             CommunityTextKey::CommunityInstalled => "已安装",

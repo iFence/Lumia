@@ -49,6 +49,8 @@ pub struct AppSettings {
     pub check_updates_on_startup: bool,
     #[serde(default)]
     pub skipped_update_version: Option<String>,
+    #[serde(default)]
+    pub url_download_directory: Option<PathBuf>,
 }
 
 fn default_check_updates_on_startup() -> bool {
@@ -79,6 +81,7 @@ impl Default for AppSettings {
             shortcuts: default_shortcuts(),
             check_updates_on_startup: true,
             skipped_update_version: None,
+            url_download_directory: None,
         }
     }
 }
@@ -196,6 +199,7 @@ mod tests {
             shortcuts: default_shortcuts(),
             check_updates_on_startup: false,
             skipped_update_version: Some("0.1.1".into()),
+            url_download_directory: Some(PathBuf::from("downloads")),
         };
 
         let json = serde_json::to_string(&settings).expect("serialize settings");
@@ -214,6 +218,7 @@ mod tests {
         assert_eq!(parsed.browser_sort_direction, SortDirection::Ascending);
         assert!(!parsed.browser_favorites_only);
         assert!(parsed.favorite_paths.is_empty());
+        assert!(parsed.url_download_directory.is_none());
     }
 
     #[test]

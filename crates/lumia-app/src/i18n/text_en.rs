@@ -29,6 +29,25 @@ pub(super) fn lookup(key: TextKey) -> &'static str {
         TextKey::OpenUrlPlaceholder => "Paste an image URL (http/https)",
         TextKey::OpenUrlInvalid => "Please enter a valid http or https URL",
         TextKey::OpenUrlDownloadFailed => "Could not download the image from that URL",
+        TextKey::UrlDownloadDirectory => "URL download folder",
+        TextKey::ChooseFolder => "Choose Folder",
+        TextKey::UseDefaultFolder => "Use Default",
+        TextKey::ImageLoadUnsupportedFormat => "This image format is not supported",
+        TextKey::ImageLoadMissingExtension => {
+            "Lumia could not identify this image because the file has no extension"
+        }
+        TextKey::ImageLoadNotFound => {
+            "This image is no longer available. It may have been moved or deleted."
+        }
+        TextKey::ImageLoadNotAFile => "The selected path is not an image file.",
+        TextKey::ImageLoadInvalid => {
+            "This image could not be opened. The file may be damaged or is not a valid image."
+        }
+        TextKey::ImageLoadIo => {
+            "This image file could not be read. Check that it is accessible and try again."
+        }
+        TextKey::ImageLoadCancelled => "Image loading was cancelled.",
+        TextKey::ImageLoadMemoryLimit => "This image is too large to open safely.",
         TextKey::LoadingImage => "Loading image...",
         TextKey::SettingsTitle => "Settings",
         TextKey::General => "General",
@@ -43,7 +62,7 @@ pub(super) fn lookup(key: TextKey) -> &'static str {
         TextKey::Plugins => "Plugins",
         TextKey::InstallPlugin => "Install from file",
         TextKey::InstalledPlugins => "Installed plugins",
-        TextKey::NoInstalledPlugins => "No user plugins are installed.",
+        TextKey::NoInstalledPlugins => "No user plugins are installed",
         TextKey::Permissions => "Requested permissions",
         TextKey::NoPermissions => "No additional permissions",
         TextKey::Install => "Install",
@@ -52,7 +71,7 @@ pub(super) fn lookup(key: TextKey) -> &'static str {
         TextKey::InstallingPlugin => "Installing plugin...",
         TextKey::PluginInstalled => "Plugin installed",
         TextKey::PluginRemoved => "Plugin removed",
-        TextKey::RestartRequired => "Restart Lumia to finish applying this change.",
+        TextKey::RestartRequired => "Restart Lumia to finish applying this change",
         TextKey::PluginOperationFailed => "Plugin operation failed",
         TextKey::AssociationLoading => "Checking system defaults...",
         TextKey::RefreshAssociations => "Refresh",
@@ -64,7 +83,7 @@ pub(super) fn lookup(key: TextKey) -> &'static str {
         TextKey::AssociationRemoved => "File associations removed",
         TextKey::AssociationApplyFailed => "Could not update file associations",
         TextKey::AssociationNeedsConfirmation => {
-            "Registered. Confirm the selected formats in system settings, then refresh."
+            "Registered; confirm the selected formats in system settings, then refresh"
         }
         TextKey::AssociationManualRestore => "Choose another default application manually for",
         TextKey::DefaultAppsLaunchFailed => "Could not open Windows Default Apps",
@@ -179,7 +198,7 @@ pub(super) fn lookup(key: TextKey) -> &'static str {
         TextKey::CheckForUpdates => "Check for Updates",
         TextKey::CheckingForUpdates => "Checking for updates...",
         TextKey::UpdateAvailable => "A new version is available:",
-        TextKey::UpToDate => "Lumia is up to date.",
+        TextKey::UpToDate => "Lumia is up to date",
         TextKey::UpdateCheckFailed => "Could not check for updates",
         TextKey::ReleaseNotes => "Release notes",
         TextKey::OpenReleasesPage => "Open releases page",

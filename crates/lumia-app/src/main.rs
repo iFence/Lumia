@@ -74,6 +74,7 @@ mod thumbnails;
 mod tile_cache;
 mod ui_state;
 mod update_check;
+mod url_download;
 mod util;
 mod viewer_actions;
 mod viewer_files;
