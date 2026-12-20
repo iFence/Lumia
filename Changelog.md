@@ -7,7 +7,7 @@ Conventions:
 - The content below the heading is what appears in the in-app update dialog
 - End each version section with `---` or by starting the next version heading
 
-## Unreleased
+## v0.2.5
 
 ### 🐛 Bug Fixes
 - **No input pass-through in floating panels**: scrolling or clicking the hover-revealed folder browser and image info panel no longer pans or zooms the image underneath.
