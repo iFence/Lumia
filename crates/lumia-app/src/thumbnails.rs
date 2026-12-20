@@ -112,8 +112,8 @@ pub(crate) fn load_thumbnail(path: &Path) -> Option<Arc<RenderImage>> {
     }
 
     let decoded = image::open(path).ok()?;
-    let thumbnail: RgbaImage = decoded.thumbnail(THUMBNAIL_EDGE, THUMBNAIL_EDGE).to_rgba8();
-    Some(Arc::new(RenderImage::new(vec![Frame::new(thumbnail)])))
+    let thumbnail = decoded.thumbnail(THUMBNAIL_EDGE, THUMBNAIL_EDGE).to_rgba8();
+    Some(rgba_thumbnail_to_render_image(thumbnail))
 }
 
 fn load_heif_thumbnail(path: &Path) -> Option<Arc<RenderImage>> {
@@ -125,7 +125,16 @@ fn load_heif_thumbnail(path: &Path) -> Option<Arc<RenderImage>> {
     }
     let image = RgbaImage::from_raw(decoded.width, decoded.height, pixels)?;
     let thumbnail = image::imageops::thumbnail(&image, THUMBNAIL_EDGE, THUMBNAIL_EDGE);
-    Some(Arc::new(RenderImage::new(vec![Frame::new(thumbnail)])))
+    Some(rgba_thumbnail_to_render_image(thumbnail))
+}
+
+/// GPUI's `RenderImage` stores pixels in BGRA order, while `image` produces
+/// RGBA buffers. Convert at the boundary so channel order survives rendering.
+fn rgba_thumbnail_to_render_image(mut rgba: RgbaImage) -> Arc<RenderImage> {
+    for pixel in rgba.chunks_exact_mut(4) {
+        pixel.swap(0, 2);
+    }
+    Arc::new(RenderImage::new(vec![Frame::new(rgba)]))
 }
 
 fn is_extension(path: &Path, expected: &str) -> bool {
@@ -153,11 +162,25 @@ mod tests {
     fn common_raster_files_produce_a_decodable_thumbnail() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("sample.png");
-        RgbaImage::from_pixel(16, 8, image::Rgba([10, 20, 30, 255]))
+        RgbaImage::from_pixel(16, 8, image::Rgba([0, 0, 255, 255]))
             .save(&path)
             .unwrap();
 
-        assert!(load_thumbnail(&path).is_some());
+        let thumbnail = load_thumbnail(&path).unwrap();
+        assert!(thumbnail
+            .as_bytes(0)
+            .unwrap()
+            .chunks_exact(4)
+            .all(|pixel| pixel[0] > 240 && pixel[2] < 16));
+    }
+
+    #[test]
+    fn rgba_thumbnails_are_converted_to_gpui_bgra_order() {
+        let rgba = RgbaImage::from_pixel(1, 1, image::Rgba([10, 20, 30, 255]));
+
+        let thumbnail = rgba_thumbnail_to_render_image(rgba);
+
+        assert_eq!(thumbnail.as_bytes(0).unwrap(), &[30, 20, 10, 255]);
     }
 
     #[test]
