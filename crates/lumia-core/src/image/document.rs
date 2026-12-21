@@ -1,4 +1,7 @@
-use std::path::{Path, PathBuf};
+use std::{
+    io::{BufRead, Seek},
+    path::{Path, PathBuf},
+};
 
 use uuid::Uuid;
 
@@ -105,12 +108,10 @@ impl ImageDocument {
                 .format()
                 .map(|format| format!("{format:?}").to_lowercase());
             let (width, height) =
-                reader
-                    .into_dimensions()
-                    .map_err(|source| ImageLoadError::Metadata {
-                        path: path.to_path_buf(),
-                        source,
-                    })?;
+                raster_dimensions(reader).map_err(|source| ImageLoadError::Metadata {
+                    path: path.to_path_buf(),
+                    source,
+                })?;
 
             (
                 Some(ImageMetadata {
@@ -147,5 +148,50 @@ impl ImageDocument {
 
     pub fn read_exif_metadata(path: impl AsRef<Path>) -> ExifMetadata {
         read_exif_metadata(path.as_ref())
+    }
+}
+
+fn raster_dimensions(
+    reader: image::ImageReader<impl BufRead + Seek>,
+) -> image::ImageResult<(u32, u32)> {
+    if reader.format() != Some(image::ImageFormat::Jpeg) {
+        return reader.into_dimensions();
+    }
+
+    // image's JPEG decoder reads the entire compressed file even for
+    // into_dimensions(). Stop at the frame header for navigation probes.
+    let mut stream = reader.into_inner();
+    let mut decoder = jpeg_decoder::Decoder::new(&mut stream);
+    if decoder.read_info().is_ok() {
+        if let Some(info) = decoder.info() {
+            return Ok((u32::from(info.width), u32::from(info.height)));
+        }
+    }
+    // Preserve compatibility with JPEG variants only the full decoder accepts.
+    stream.rewind()?;
+    image::ImageReader::with_format(stream, image::ImageFormat::Jpeg).into_dimensions()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn jpeg_probe_does_not_consume_the_compressed_payload() {
+        let mut bytes = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new(&mut bytes)
+            .encode(&[42; 16 * 8 * 3], 16, 8, image::ExtendedColorType::Rgb8)
+            .unwrap();
+        let scan = bytes
+            .windows(2)
+            .position(|pair| pair == [0xff, 0xda])
+            .unwrap();
+        let mut stream = Cursor::new(bytes);
+        let reader = image::ImageReader::new(&mut stream)
+            .with_guessed_format()
+            .unwrap();
+        assert_eq!(raster_dimensions(reader).unwrap(), (16, 8));
+        assert!(stream.position() <= scan as u64);
     }
 }

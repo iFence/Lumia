@@ -9,6 +9,7 @@ const THUMBNAIL_EDGE: u32 = 96;
 const MAX_SOURCE_PIXELS: u64 = 120_000_000;
 const MAX_SOURCE_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_CACHED_THUMBNAILS: usize = 96;
+const MAX_IN_FLIGHT: usize = 2;
 
 pub(crate) enum ThumbnailState {
     Loading,
@@ -38,6 +39,18 @@ impl ThumbnailCache {
 
     pub(crate) fn begin_load(&mut self, path: &Path) -> bool {
         if self.entries.contains_key(path) {
+            return false;
+        }
+        // Completion notifies the panel. Let the next render request the
+        // remaining visible rows instead of queuing a whole folder of decodes.
+        if self
+            .entries
+            .values()
+            .filter(|entry| matches!(entry.state, ThumbnailState::Loading))
+            .take(MAX_IN_FLIGHT)
+            .count()
+            == MAX_IN_FLIGHT
+        {
             return false;
         }
         self.clock = self.clock.wrapping_add(1);
@@ -73,6 +86,7 @@ impl ThumbnailCache {
             let Some(path) = self
                 .entries
                 .iter()
+                .filter(|(_, entry)| !matches!(entry.state, ThumbnailState::Loading))
                 .min_by_key(|(_, entry)| entry.last_used)
                 .map(|(path, _)| path.clone())
             else {
@@ -103,7 +117,16 @@ pub(crate) fn load_thumbnail(path: &Path) -> Option<Arc<RenderImage>> {
         .ok()?
         .with_guessed_format()
         .ok()?;
-    let (width, height) = reader.into_dimensions().ok()?;
+    let jpeg = reader.format() == Some(image::ImageFormat::Jpeg);
+    let (width, height) = if jpeg {
+        let metadata = lumia_core::ImageDocument::probe_layout_from_path(path)
+            .ok()?
+            .document
+            .metadata?;
+        (metadata.width, metadata.height)
+    } else {
+        reader.into_dimensions().ok()?
+    };
     if u64::from(width)
         .checked_mul(u64::from(height))
         .is_none_or(|pixels| pixels > MAX_SOURCE_PIXELS)
@@ -111,6 +134,18 @@ pub(crate) fn load_thumbnail(path: &Path) -> Option<Arc<RenderImage>> {
         return None;
     }
 
+    if jpeg && width.max(height) >= THUMBNAIL_EDGE * 8 {
+        if let Some(preview) =
+            lumia_core::try_compact_jpeg_preview(path, width, height, &Default::default())
+        {
+            // The preview is already BGRA; thumbnailing preserves channel order.
+            let pixels = RgbaImage::from_raw(preview.width, preview.height, preview.pixels_bgra8)?;
+            let thumbnail = image::DynamicImage::ImageRgba8(pixels)
+                .thumbnail(THUMBNAIL_EDGE, THUMBNAIL_EDGE)
+                .into_rgba8();
+            return Some(Arc::new(RenderImage::new(vec![Frame::new(thumbnail)])));
+        }
+    }
     let decoded = image::open(path).ok()?;
     let thumbnail = decoded.thumbnail(THUMBNAIL_EDGE, THUMBNAIL_EDGE).to_rgba8();
     Some(rgba_thumbnail_to_render_image(thumbnail))
@@ -156,6 +191,16 @@ mod tests {
         assert!(matches!(cache.state(path), Some(ThumbnailState::Loading)));
         assert!(cache.finish(path, None).is_empty());
         assert!(matches!(cache.state(path), Some(ThumbnailState::Failed)));
+    }
+
+    #[test]
+    fn visible_rows_retry_after_a_thumbnail_slot_opens() {
+        let mut cache = ThumbnailCache::default();
+        assert!(cache.begin_load(Path::new("one.jpg")));
+        assert!(cache.begin_load(Path::new("two.jpg")));
+        assert!(!cache.begin_load(Path::new("three.jpg")));
+        cache.finish(Path::new("one.jpg"), None);
+        assert!(cache.begin_load(Path::new("three.jpg")));
     }
 
     #[test]

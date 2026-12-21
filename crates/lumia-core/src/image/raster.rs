@@ -1,5 +1,7 @@
 use std::path::Path;
 
+use image::ImageDecoder;
+
 use super::{decode_heic, DecodeCancellation, DecodePolicy, DecodedImage, ImageLoadError};
 use crate::settings::ResampleFilter;
 
@@ -11,9 +13,36 @@ pub fn decoded_image_from_rgba(
     decoded_image_from_rgba_with_cancellation(rgba, width, height, &DecodeCancellation::default())
 }
 
-/// Pixels between cancellation checks while swapping channel order. Keeps
-/// rapid navigation from burning CPU on a buffer nobody will display.
-const RGBA_SWAP_PIXELS_PER_CHECK: usize = 1 << 20;
+/// Pixels between cancellation checks during channel conversion.
+const CONVERSION_PIXELS_PER_CHECK: usize = 1 << 20;
+
+/// Expand opaque RGB directly into display order in one pass.
+pub(super) fn rgb_to_bgra(
+    input: &[u8],
+    cancellation: &DecodeCancellation,
+) -> Result<Vec<u8>, ImageLoadError> {
+    let (pixels, remainder) = input.as_chunks::<3>();
+    if !remainder.is_empty() {
+        return Err(invalid_buffer_length("RGB"));
+    }
+    let len = pixels
+        .len()
+        .checked_mul(4)
+        .ok_or_else(|| invalid_buffer_length("RGB"))?;
+    let mut output = vec![0_u8; len];
+    for (sources, destinations) in pixels
+        .chunks(CONVERSION_PIXELS_PER_CHECK)
+        .zip(output.chunks_mut(CONVERSION_PIXELS_PER_CHECK * 4))
+    {
+        if cancellation.is_cancelled() {
+            return Err(ImageLoadError::Cancelled);
+        }
+        for (&[r, g, b], dst) in sources.iter().zip(destinations.chunks_exact_mut(4)) {
+            dst.copy_from_slice(&[b, g, r, 255]);
+        }
+    }
+    Ok(output)
+}
 
 pub fn decoded_image_from_rgba_with_cancellation(
     mut rgba: Vec<u8>,
@@ -25,7 +54,7 @@ pub fn decoded_image_from_rgba_with_cancellation(
     if rgba.len() != expected_len {
         return Err(invalid_buffer_length("RGBA"));
     }
-    for chunk in rgba.chunks_mut(RGBA_SWAP_PIXELS_PER_CHECK * 4) {
+    for chunk in rgba.chunks_mut(CONVERSION_PIXELS_PER_CHECK * 4) {
         if cancellation.is_cancelled() {
             return Err(ImageLoadError::Cancelled);
         }
@@ -80,29 +109,6 @@ pub fn load_decoded_image_from_path_with_policy(
         return Ok(decoded);
     }
 
-    let dimension_reader = image::ImageReader::open(path).map_err(|source| ImageLoadError::Io {
-        path: path.to_path_buf(),
-        source,
-    })?;
-    let dimension_reader =
-        dimension_reader
-            .with_guessed_format()
-            .map_err(|source| ImageLoadError::Io {
-                path: path.to_path_buf(),
-                source,
-            })?;
-    let (width, height) =
-        dimension_reader
-            .into_dimensions()
-            .map_err(|source| ImageLoadError::Metadata {
-                path: path.to_path_buf(),
-                source,
-            })?;
-    validate_output_size(width, height, policy.max_output_bytes)?;
-    if cancellation.is_cancelled() {
-        return Err(ImageLoadError::Cancelled);
-    }
-
     let mut reader = image::ImageReader::open(path)
         .map_err(|source| ImageLoadError::Io {
             path: path.to_path_buf(),
@@ -115,17 +121,36 @@ pub fn load_decoded_image_from_path_with_policy(
         })?;
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(policy.max_alloc_bytes);
-    reader.limits(limits);
-    let image = reader.decode().map_err(|source| ImageLoadError::Metadata {
+    reader.limits(limits.clone());
+    let metadata_error = |source| ImageLoadError::Metadata {
         path: path.to_path_buf(),
         source,
-    })?;
+    };
+    // Validate the same decoder that will produce the pixels. In particular,
+    // constructing a second JPEG decoder would read the entire file again.
+    let mut decoder = reader.into_decoder().map_err(metadata_error)?;
+    let (width, height) = decoder.dimensions();
+    validate_output_size(width, height, policy.max_output_bytes)?;
     if cancellation.is_cancelled() {
         return Err(ImageLoadError::Cancelled);
     }
-    let rgba = image.to_rgba8();
-    let width = rgba.width();
-    let height = rgba.height();
+    // Preserve ImageReader::decode's accounting for the output buffer.
+    limits
+        .reserve(decoder.total_bytes())
+        .map_err(metadata_error)?;
+    decoder.set_limits(limits).map_err(metadata_error)?;
+    let image = image::DynamicImage::from_decoder(decoder).map_err(metadata_error)?;
+    if cancellation.is_cancelled() {
+        return Err(ImageLoadError::Cancelled);
+    }
+    if let image::DynamicImage::ImageRgb8(rgb) = image {
+        return Ok(DecodedImage {
+            pixels_bgra8: rgb_to_bgra(rgb.as_raw(), cancellation)?,
+            width,
+            height,
+        });
+    }
+    let rgba = image.into_rgba8();
     decoded_image_from_rgba_with_cancellation(rgba.into_raw(), width, height, cancellation)
 }
 

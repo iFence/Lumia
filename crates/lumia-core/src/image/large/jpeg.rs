@@ -1,12 +1,60 @@
-use std::{fs::File, io::BufReader, path::Path};
+mod compact;
+mod dc;
 
-use jpeg_decoder::PixelFormat;
+use std::{
+    fs::File,
+    io::{self, BufReader, Read, Seek},
+    path::Path,
+};
+
+use jpeg_decoder::{CodingProcess, Decoder, PixelFormat};
 
 use super::{decode::bounded_dimensions, LargeImageError};
 use crate::{DecodeCancellation, DecodedImage};
 
-pub(super) fn decode_jpeg_preview(
+// Check on buffer refills, not on the decoder's individual byte reads.
+struct PreviewReader<'a, R> {
+    input: R,
+    cancellation: &'a DecodeCancellation,
+}
+
+impl<R: Read> Read for PreviewReader<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.cancellation.is_cancelled() {
+            // read_exact retries Interrupted, so use a non-retryable error.
+            return Err(io::Error::other("JPEG preview cancelled"));
+        }
+        self.input.read(buf)
+    }
+}
+
+impl<R: Seek> Seek for PreviewReader<'_, R> {
+    fn seek(&mut self, pos: io::SeekFrom) -> io::Result<u64> {
+        self.input.seek(pos)
+    }
+}
+
+/// Try a low-memory 1/8 preview without ever falling back to full-frame
+/// coefficient storage. `None` asks the caller to use its normal decode path.
+pub fn try_compact_jpeg_preview(
     path: &Path,
+    width: u32,
+    height: u32,
+    cancellation: &DecodeCancellation,
+) -> Option<DecodedImage> {
+    if cancellation.is_cancelled() || width.max(height) > 16384 {
+        return None;
+    }
+    let input = PreviewReader {
+        input: File::open(path).ok()?,
+        cancellation,
+    };
+    let scans = dc::extract(BufReader::with_capacity(64 * 1024, input))?;
+    compact::decode(&scans, width, height, cancellation)
+}
+
+pub(super) fn decode_jpeg_preview(
+    input: impl Read + Seek,
     max_width: u32,
     max_height: u32,
     cancellation: &DecodeCancellation,
@@ -15,7 +63,12 @@ pub(super) fn decode_jpeg_preview(
         return Err(LargeImageError::Cancelled);
     }
 
-    let mut decoder = jpeg_decoder::Decoder::new(BufReader::new(File::open(path)?));
+    let reader = PreviewReader {
+        input,
+        cancellation,
+    };
+    let mut stream = BufReader::with_capacity(64 * 1024, reader);
+    let mut decoder = Decoder::new(&mut stream);
     decoder.read_info()?;
     let info = decoder.info().ok_or(LargeImageError::InvalidPixelData)?;
     let source_width = u32::from(info.width);
@@ -27,13 +80,53 @@ pub(super) fn decode_jpeg_preview(
         .checked_mul(usize::from(scaled_height))
         .and_then(|pixels| pixels.checked_mul(4))
         .ok_or(LargeImageError::SizeOverflow)?;
-    decoder.set_max_decoding_buffer_size(max_buffer);
-
-    let decoded = decoder.decode()?;
+    let eighth = jpeg_output_dimensions(source_width, source_height, 8);
+    let decoded = if info.coding_process == CodingProcess::DctProgressive
+        && (u32::from(scaled_width), u32::from(scaled_height)) == eighth
+    {
+        drop(decoder);
+        stream.rewind()?;
+        let scans = dc::extract(&mut stream);
+        if let Some(preview) = scans
+            .as_ref()
+            .and_then(|bytes| compact::decode(bytes, source_width, source_height, cancellation))
+        {
+            return Ok(Some(preview));
+        }
+        let reduced = scans.and_then(|bytes| {
+            if cancellation.is_cancelled() {
+                return None;
+            }
+            let mut decoder = Decoder::new(BufReader::new(PreviewReader {
+                input: bytes.as_slice(),
+                cancellation,
+            }));
+            decoder.set_max_decoding_buffer_size(max_buffer);
+            if decoder.scale(request_width, request_height).ok()? != (scaled_width, scaled_height) {
+                return None;
+            }
+            decoder.decode().ok()
+        });
+        if cancellation.is_cancelled() {
+            return Err(LargeImageError::Cancelled);
+        }
+        if let Some(pixels) = reduced {
+            pixels
+        } else {
+            // Unusual scan organization: retry with all original scans.
+            stream.rewind()?;
+            let mut decoder = Decoder::new(&mut stream);
+            decoder.set_max_decoding_buffer_size(max_buffer);
+            decoder.scale(request_width, request_height)?;
+            decoder.decode()?
+        }
+    } else {
+        decoder.set_max_decoding_buffer_size(max_buffer);
+        decoder.decode()?
+    };
     if cancellation.is_cancelled() {
         return Err(LargeImageError::Cancelled);
     }
-    let info = decoder.info().ok_or(LargeImageError::InvalidPixelData)?;
     let pixels_bgra8 = match info.pixel_format {
         PixelFormat::L8 => l8_to_bgra(&decoded, cancellation)?,
         PixelFormat::RGB24 => rgb_to_bgra(&decoded, cancellation)?,
@@ -52,7 +145,7 @@ pub(super) fn decode_jpeg_preview(
     }))
 }
 
-/// `jpeg-decoder` exposes only five DCT output sizes (1, 1/2, 1/4, and 1/8 of
+/// `jpeg-decoder` exposes only four DCT output sizes (1, 1/2, 1/4, and 1/8 of
 /// each edge) and interprets the requested size as the minimum output size.
 /// Pass a request just above the next smaller output so the decoder selects
 /// the largest output that fits the caller's preview bounds.
@@ -117,28 +210,10 @@ fn rgb_to_bgra(
     input: &[u8],
     cancellation: &DecodeCancellation,
 ) -> Result<Vec<u8>, LargeImageError> {
-    let pixels = input
-        .len()
-        .checked_div(3)
-        .filter(|pixels| pixels.saturating_mul(3) == input.len())
-        .ok_or(LargeImageError::InvalidPixelData)?;
-    let capacity = pixels.checked_mul(4).ok_or(LargeImageError::SizeOverflow)?;
-    let mut output = vec![0_u8; capacity];
-    for (input_chunk, output_chunk) in input
-        .chunks(CONVERSION_PIXELS_PER_CHECK * 3)
-        .zip(output.chunks_mut(CONVERSION_PIXELS_PER_CHECK * 4))
-    {
-        if cancellation.is_cancelled() {
-            return Err(LargeImageError::Cancelled);
-        }
-        for (source, destination) in input_chunk
-            .chunks_exact(3)
-            .zip(output_chunk.chunks_exact_mut(4))
-        {
-            destination.copy_from_slice(&[source[2], source[1], source[0], 255]);
-        }
-    }
-    Ok(output)
+    crate::image::raster::rgb_to_bgra(input, cancellation).map_err(|error| match error {
+        crate::ImageLoadError::Cancelled => LargeImageError::Cancelled,
+        _ => LargeImageError::InvalidPixelData,
+    })
 }
 
 fn cmyk_to_bgra(
@@ -190,6 +265,22 @@ fn validate_output_len(pixels: &[u8], width: u32, height: u32) -> Result<(), Lar
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancelled_reader_stops_before_the_next_refill() {
+        let cancellation = DecodeCancellation::default();
+        let mut reader = PreviewReader {
+            input: &[1, 2][..],
+            cancellation: &cancellation,
+        };
+        reader.read_exact(&mut [0]).unwrap();
+        cancellation.cancel();
+        assert_eq!(
+            reader.read(&mut [0]).unwrap_err().kind(),
+            io::ErrorKind::Other
+        );
+        assert_eq!(reader.input, &[2]);
+    }
 
     #[test]
     fn color_conversions_output_bgra() {

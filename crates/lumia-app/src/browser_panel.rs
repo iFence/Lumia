@@ -92,7 +92,6 @@ impl BrowserPanel {
         palette: Palette,
         cx: &mut Context<Self>,
     ) {
-        let current_changed = self.current_path != current_path;
         self.entries = entries
             .iter()
             .map(BrowserEntry::from_file)
@@ -103,6 +102,22 @@ impl BrowserPanel {
                 .map(|_| size(px(1.0), px(ROW_HEIGHT)))
                 .collect(),
         );
+        self.favorites = favorites;
+        self.sort = sort;
+        self.direction = direction;
+        self.favorites_only = favorites_only;
+        self.language = language;
+        self.palette = palette;
+        self.set_current_path(current_path, cx);
+    }
+
+    /// Stepping within the folder only changes the selection, not the rows.
+    pub(crate) fn set_current_path(
+        &mut self,
+        current_path: Option<PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
+        let current_changed = self.current_path != current_path;
         self.current_path = current_path;
         self.folder_name = self
             .current_path
@@ -112,13 +127,6 @@ impl BrowserPanel {
             .and_then(|name| name.to_str())
             .unwrap_or("Lumia")
             .to_string();
-        self.favorites = favorites;
-        self.sort = sort;
-        self.direction = direction;
-        self.favorites_only = favorites_only;
-        self.language = language;
-        self.palette = palette;
-
         if current_changed {
             if let Some(path) = self.current_path.as_deref() {
                 if let Some(index) = self.entries.iter().position(|entry| entry.path == path) {

@@ -183,7 +183,7 @@ impl LumiaApp {
     }
 
     /// Fetches (and caches) the community index. `manual=true` surfaces errors;
-    /// the lazy startup load stays silent on failure, like `check_for_updates`.
+    /// the first visit to the Plugins tab stays silent on failure.
     pub(crate) fn load_community_index(&mut self, manual: bool, cx: &mut Context<Self>) {
         if self.community_plugins.status.is_busy() {
             return;

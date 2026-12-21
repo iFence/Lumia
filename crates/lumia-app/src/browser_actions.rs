@@ -56,7 +56,6 @@ impl LumiaApp {
         if self.image_path() != Some(path.as_path()) {
             self.load_image(path, window, cx);
         }
-        self.sync_browser_panel(cx);
     }
 
     pub(crate) fn refresh_folder_browser(&mut self, cx: &mut Context<Self>) {
@@ -109,7 +108,7 @@ impl LumiaApp {
     }
 
     pub(crate) fn sync_browser_panel(&mut self, cx: &mut Context<Self>) {
-        let entries = self.navigation.entries().to_vec();
+        let entries = self.navigation.entries();
         let current_path = self.image_path().map(Path::to_path_buf);
         let favorites = self.settings.favorite_paths.iter().cloned().collect();
         let sort = self.settings.browser_sort;
@@ -119,7 +118,7 @@ impl LumiaApp {
         let palette = Palette::dark(self.settings.theme_accent);
         self.browser.update(cx, |panel, cx| {
             panel.set_snapshot(
-                &entries,
+                entries,
                 current_path,
                 favorites,
                 sort,

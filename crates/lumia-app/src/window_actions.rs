@@ -99,11 +99,10 @@ impl LumiaApp {
         self.stop_slideshow(cx);
         self.close_plugin_session(cx);
         self.ui.show_settings_panel = true;
-        self.ui.active_settings_group = group;
         self.ui.file_associations.initialized = false;
         self.ui.file_associations.feedback = None;
         self.ui.context_menu_position = None;
-        cx.notify();
+        self.select_settings_group(group, cx);
     }
 
     pub(crate) fn open_settings_panel(&mut self, cx: &mut Context<Self>) {
@@ -118,6 +117,9 @@ impl LumiaApp {
 
     pub(crate) fn select_settings_group(&mut self, group: SettingsGroup, cx: &mut Context<Self>) {
         self.ui.active_settings_group = group;
+        if group == SettingsGroup::Plugins && self.community_plugins.generation == 0 {
+            self.load_community_index(false, cx);
+        }
         if group == SettingsGroup::FileAssociations && !self.ui.file_associations.initialized {
             self.initialize_file_associations(cx);
         }

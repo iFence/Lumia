@@ -1,12 +1,16 @@
+mod preload;
+pub(crate) use preload::PreviewPreloadState;
+
 use std::{
     collections::{HashMap, VecDeque},
     path::{Path, PathBuf},
 };
 
 use gpui_kit::Context;
-use lumia_core::{DecodeCancellation, ImageDocument, ImageFileMetadata, ImageMetadata};
+use lumia_core::{ImageDocument, ImageFileMetadata, ImageMetadata};
 
 use crate::app::LumiaApp;
+use crate::image_loading::LARGE_IMAGE_PREVIEW_EDGE;
 use crate::large_image::{large_image_cache_dir, should_decode_large_image};
 use crate::load_state::PreparedImage;
 
@@ -146,86 +150,6 @@ impl PreviewCache {
     }
 }
 
-pub(crate) struct PreviewPreloadJob {
-    pub(crate) generation: u64,
-    pub(crate) path: PathBuf,
-    pub(crate) cancellation: DecodeCancellation,
-}
-
-#[derive(Default)]
-pub(crate) struct PreviewPreloadState {
-    generation: u64,
-    cancellation: Option<DecodeCancellation>,
-    queue: VecDeque<PathBuf>,
-    active_path: Option<PathBuf>,
-}
-
-impl PreviewPreloadState {
-    /// Reschedule preloads around the current image. Queued and in-flight
-    /// jobs whose path is still wanted are kept running so repeated
-    /// scheduling (or stepping one image at a time) does not discard work
-    /// that is about to become useful.
-    pub(crate) fn restart(&mut self, paths: impl IntoIterator<Item = PathBuf>) {
-        let mut wanted: Vec<PathBuf> = Vec::new();
-        for path in paths {
-            if !wanted.contains(&path) {
-                wanted.push(path);
-            }
-        }
-        let active_wanted = self
-            .active_path
-            .as_ref()
-            .is_some_and(|active| wanted.contains(active));
-        if self.active_path.is_some() && !active_wanted {
-            self.cancel();
-        }
-        if self.cancellation.is_none() {
-            self.cancellation = Some(DecodeCancellation::default());
-        }
-        self.queue.retain(|path| wanted.contains(path));
-        for path in wanted {
-            if !self.queue.contains(&path) && self.active_path.as_ref() != Some(&path) {
-                self.queue.push_back(path);
-            }
-        }
-    }
-
-    pub(crate) fn cancel(&mut self) {
-        if let Some(cancellation) = self.cancellation.take() {
-            cancellation.cancel();
-        }
-        self.generation = self.generation.wrapping_add(1);
-        self.queue.clear();
-        self.active_path = None;
-    }
-
-    pub(crate) fn next_job(&mut self) -> Option<PreviewPreloadJob> {
-        if self.active_path.is_some() {
-            return None;
-        }
-        let path = self.queue.pop_front()?;
-        let cancellation = self.cancellation.clone()?;
-        self.active_path = Some(path.clone());
-        Some(PreviewPreloadJob {
-            generation: self.generation,
-            path,
-            cancellation,
-        })
-    }
-
-    pub(crate) fn complete(&mut self, generation: u64) -> bool {
-        if !self.is_current(generation) {
-            return false;
-        }
-        self.active_path = None;
-        true
-    }
-
-    pub(crate) fn is_current(&self, generation: u64) -> bool {
-        self.generation == generation
-    }
-}
-
 impl LumiaApp {
     pub(crate) fn cancel_preview_preloads(&mut self) {
         self.preview_preloads.cancel();
@@ -236,6 +160,9 @@ impl LumiaApp {
         path: &Path,
         cx: &mut Context<Self>,
     ) -> Option<CachedPreview> {
+        if !self.preview_cache.contains(path) {
+            return None;
+        }
         let file = file_metadata(path)?;
         let (entry, released) = self.preview_cache.lookup(path, &file);
         self.release_cached_previews(released, cx);
@@ -270,26 +197,17 @@ impl LumiaApp {
             return;
         }
 
+        // The previously displayed photo is already in the LRU. Only pay
+        // for a speculative decode in the direction the user is moving.
         let direction = if self.navigation_direction < 0 { -1 } else { 1 };
-        let mut candidates = Vec::with_capacity(2);
-        for step in [direction, -direction] {
-            let Some(path) = self
-                .navigation
-                .step_path(&current, step)
-                .map(Path::to_path_buf)
-            else {
-                continue;
-            };
-            if path != current
-                && is_preloadable_path(&path)
-                && !self.preview_cache.contains(&path)
-                && !candidates.contains(&path)
-            {
-                candidates.push(path);
-            }
-        }
-
-        self.preview_preloads.restart(candidates);
+        let candidate = self
+            .navigation
+            .step_path(&current, direction)
+            .filter(|path| {
+                *path != current && is_preloadable_path(path) && !self.preview_cache.contains(path)
+            })
+            .map(Path::to_path_buf);
+        self.preview_preloads.restart(candidate);
         self.start_next_preview_preload(cx);
     }
 
@@ -299,13 +217,15 @@ impl LumiaApp {
         };
         let generation = job.generation;
         let path = job.path;
-        let completion_cancellation = job.cancellation.clone();
         let worker_path = path.clone();
         let worker_cancellation = job.cancellation;
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
                 .spawn(async move {
+                    if worker_cancellation.is_cancelled() {
+                        return None;
+                    }
                     let probe = ImageDocument::probe_layout_from_path(&worker_path).ok()?;
                     if probe.animation.is_some() {
                         return None;
@@ -316,8 +236,8 @@ impl LumiaApp {
                         {
                             lumia_core::decode_large_image_preview(
                                 &worker_path,
-                                2048,
-                                2048,
+                                LARGE_IMAGE_PREVIEW_EDGE,
+                                LARGE_IMAGE_PREVIEW_EDGE,
                                 &large_image_cache_dir(),
                                 &worker_cancellation,
                             )
@@ -335,14 +255,22 @@ impl LumiaApp {
                 .await;
 
             let _ = this.update(cx, |this, cx| {
-                if !this.preview_preloads.complete(generation) {
+                let Some(destination) = this.preview_preloads.complete(generation) else {
                     return;
+                };
+                if let Some((image, metadata, file)) = result {
+                    this.store_cached_preview(path.clone(), image, metadata, file, cx);
                 }
-                if !completion_cancellation.is_cancelled() {
-                    if let Some((image, metadata, file)) = result {
-                        this.store_cached_preview(path, image, metadata, file, cx);
+                match destination {
+                    preload::Destination::Cache => this.start_next_preview_preload(cx),
+                    preload::Destination::Current {
+                        generation,
+                        cancellation,
+                    } => {
+                        if this.loads.is_current(generation) && this.image_path() == Some(&path) {
+                            this.continue_image_load(path, generation, cancellation, None, cx);
+                        }
                     }
-                    this.start_next_preview_preload(cx);
                 }
             });
         })
@@ -456,43 +384,5 @@ mod tests {
         assert!(hit.is_none());
         assert_eq!(released.len(), 1);
         assert_eq!(cache.bytes(), 0);
-    }
-
-    #[test]
-    fn preloads_are_sequential_and_restart_cancels_old_work() {
-        let mut state = PreviewPreloadState::default();
-        state.restart([PathBuf::from("next.jpg"), PathBuf::from("previous.jpg")]);
-        let old = state.next_job().unwrap();
-        assert!(state.next_job().is_none());
-
-        state.restart([PathBuf::from("new-next.jpg")]);
-        assert!(old.cancellation.is_cancelled());
-        assert!(!state.complete(old.generation));
-        let current = state.next_job().unwrap();
-        assert_eq!(current.path, PathBuf::from("new-next.jpg"));
-        assert!(state.complete(current.generation));
-    }
-
-    #[test]
-    fn restart_keeps_wanted_jobs_running_and_drops_stale_ones() {
-        let mut state = PreviewPreloadState::default();
-        state.restart([
-            PathBuf::from("next.jpg"),
-            PathBuf::from("prev.jpg"),
-            PathBuf::from("stale.jpg"),
-        ]);
-        let active = state.next_job().unwrap();
-        assert_eq!(active.path, PathBuf::from("next.jpg"));
-
-        // Rescheduling around the same image keeps the in-flight job alive,
-        // drops stale queue entries, and keeps wanted ones queued.
-        state.restart([PathBuf::from("next.jpg"), PathBuf::from("prev.jpg")]);
-        assert!(!active.cancellation.is_cancelled());
-        assert!(state.complete(active.generation));
-
-        let job = state.next_job().unwrap();
-        assert_eq!(job.path, PathBuf::from("prev.jpg"));
-        assert!(state.complete(job.generation));
-        assert!(state.next_job().is_none());
     }
 }

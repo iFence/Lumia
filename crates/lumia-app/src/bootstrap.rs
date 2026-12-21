@@ -67,11 +67,6 @@ pub(crate) fn open_viewer_window(initial_path: Option<PathBuf>, cx: &mut App) {
             view.update(cx, |app, cx| {
                 app.set_self_handle(view.downgrade(), cx);
                 app.maybe_check_for_updates_on_startup(cx);
-                // Seed the community plugin index lazily so the official
-                // RAW/Annotation plugins show up in the browser without a
-                // manual Refresh. Silent on failure; renders the cached
-                // copy when offline.
-                app.load_community_index(false, cx);
             });
             // `App::activate` is a no-op on Windows. Activate the window that
             // received this launch directly so file-open requests can replace

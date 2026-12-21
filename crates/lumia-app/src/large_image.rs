@@ -151,7 +151,7 @@ impl<T> LargeImageSession<T> {
     }
 
     pub(crate) fn begin_raster_build(&mut self) -> bool {
-        if self.path.is_none() || self.raster.is_some() || self.raster_building {
+        if !self.preview_ready || self.raster.is_some() || self.raster_building {
             return false;
         }
         self.raster_building = true;
@@ -271,7 +271,12 @@ impl LumiaApp {
         let Some(path) = self.image_path() else {
             return;
         };
-        if !self.large_image.is_active(path) || self.viewer.rotation_quarter_turns() != 0 {
+        // While transitioning, loads.current_image() may still belong to
+        // the previous file. Only the new preview can determine tile demand.
+        if !self.large_image.is_preview_ready()
+            || !self.large_image.is_active(path)
+            || self.viewer.rotation_quarter_turns() != 0
+        {
             self.large_image.clear_tile_requests();
             return;
         }
@@ -445,6 +450,8 @@ mod tests {
         let mut session = LargeImageSession::<u8>::new(16);
         session.begin(PathBuf::from("image.png"), 7, DecodeCancellation::default());
         assert!(session.raster().is_none());
+        assert!(!session.begin_raster_build());
+        assert!(session.mark_preview_ready(7));
         assert!(session.begin_raster_build());
         assert!(!session.begin_raster_build());
         session.finish_raster_build();

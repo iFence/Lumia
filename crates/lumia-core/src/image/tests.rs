@@ -84,6 +84,42 @@ fn load_from_path_accepts_plugin_preview_documents_without_core_decode() {
 }
 
 #[test]
+fn jpeg_single_pass_decode_obeys_output_and_allocation_limits() {
+    let path = temp_path("limits.jpg");
+    image::RgbImage::from_pixel(16, 8, image::Rgb([235, 17, 42]))
+        .save(&path)
+        .unwrap();
+    let decode = |max_output_bytes, max_alloc_bytes| {
+        load_decoded_image_from_path_with_policy(
+            &path,
+            DecodePolicy {
+                max_output_bytes,
+                max_alloc_bytes,
+            },
+            &DecodeCancellation::default(),
+        )
+    };
+    assert!(matches!(
+        decode(511, 1024),
+        Err(ImageLoadError::MemoryLimit { bytes: 512, .. })
+    ));
+    assert!(matches!(
+        decode(512, 383),
+        Err(ImageLoadError::Metadata {
+            source: image::ImageError::Limits(_),
+            ..
+        })
+    ));
+    let decoded = decode(512, 1024).unwrap();
+    assert_eq!((decoded.width, decoded.height), (16, 8));
+    assert!(decoded
+        .pixels_bgra8
+        .chunks_exact(4)
+        .all(|p| p[2] > p[0] && p[3] == 255));
+    fs::remove_file(path).unwrap();
+}
+
+#[test]
 fn probe_records_file_size_with_image_metadata() {
     let png = temp_path("probe.png");
     fs::write(&png, ONE_BY_ONE_PNG).expect("write temp png");

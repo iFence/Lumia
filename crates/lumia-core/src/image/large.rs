@@ -9,6 +9,7 @@ mod worker;
 
 pub use decode::decode_large_image_preview;
 pub use error::LargeImageError;
+pub use jpeg::try_compact_jpeg_preview;
 pub use tiles::{build_large_image_raster, LargeImageRaster};
 pub use worker::{large_image_worker_count, PixelBudget};
 

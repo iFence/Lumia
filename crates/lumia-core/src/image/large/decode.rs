@@ -24,19 +24,22 @@ pub fn decode_large_image_preview(
 
     let reader = image::ImageReader::open(path)?.with_guessed_format()?;
     if reader.format() == Some(ImageFormat::Jpeg) {
-        match decode_jpeg_preview(path, max_width, max_height, cancellation) {
+        match decode_jpeg_preview(reader.into_inner(), max_width, max_height, cancellation) {
             Ok(Some(preview)) => return Ok(preview),
             Err(LargeImageError::Cancelled) => return Err(LargeImageError::Cancelled),
             Ok(None) | Err(_) => {}
         }
-    }
-
-    if reader.format() == Some(ImageFormat::Png) {
+    } else if reader.format() == Some(ImageFormat::Png) {
         if let Some(preview) = decode_png_preview(path, max_width, max_height, cancellation)? {
             return Ok(preview);
         }
     }
 
+    // A cancelled JPEG read surfaces as an I/O error. Don't turn it into a
+    // second, full-resolution decode through the mapped fallback.
+    if cancellation.is_cancelled() {
+        return Err(LargeImageError::Cancelled);
+    }
     decode_mapped_preview(path, max_width, max_height, cache_dir, cancellation)
 }
 

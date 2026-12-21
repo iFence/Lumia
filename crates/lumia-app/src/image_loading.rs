@@ -1,7 +1,9 @@
+mod quick_preview;
+
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{Context, Window};
-use lumia_core::{FolderNavigation, ImageDocument};
+use lumia_core::{DecodeCancellation, FolderNavigation, ImageDocument};
 
 use crate::app::LumiaApp;
 use crate::image_decode_policy::{
@@ -12,7 +14,7 @@ use crate::load_state::PreparedImage;
 use crate::professional_decode::is_professional_path;
 use crate::util::{format_large_image_error, format_load_error};
 
-const LARGE_IMAGE_PREVIEW_EDGE: u32 = 2048;
+pub(crate) const LARGE_IMAGE_PREVIEW_EDGE: u32 = 2048;
 
 impl LumiaApp {
     pub(crate) fn load_image(
@@ -23,8 +25,6 @@ impl LumiaApp {
     ) {
         self.close_plugin_session(cx);
         self.close_edit_session(false, cx);
-        self.cancel_preview_preloads();
-        let cached_preview = self.lookup_cached_preview(&path, cx);
         let generation = self.loads.begin_current_load();
         self.large_image.reset();
         let retired_tiles = self.large_image.drain_retired_tiles().collect::<Vec<_>>();
@@ -44,17 +44,37 @@ impl LumiaApp {
         if let Some(window) = window.as_deref_mut() {
             window.set_window_title(&self.window_title);
         }
-        self.sync_browser_panel(cx);
+        self.browser.update(cx, |panel, cx| {
+            panel.set_current_path(Some(path.clone()), cx);
+        });
         let Some(cancellation) = self.loads.begin_decode(generation) else {
             return;
         };
         cx.notify();
 
-        let probe_path = path.clone();
-        let exif_path = path.clone();
-        let catalog_path = path.clone();
+        if self
+            .preview_preloads
+            .promote(&path, generation, &cancellation)
+        {
+            self.show_quick_jpeg_while_waiting(&path, generation, &cancellation, None, cx);
+            return;
+        }
+        self.cancel_preview_preloads();
+        self.continue_image_load(path, generation, cancellation, window, cx);
+    }
+
+    /// A promoted preload joins the same cache validation and fallback path
+    /// as an ordinary open, including when the file changed during decoding.
+    pub(crate) fn continue_image_load(
+        &mut self,
+        path: PathBuf,
+        generation: u64,
+        cancellation: DecodeCancellation,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) {
         let needs_catalog_scan = !self.browser_catalog.contains(&path);
-        if let Some(cached) = cached_preview {
+        if let Some(cached) = self.lookup_cached_preview(&path, cx) {
             let metadata = cached.metadata().clone();
             self.loads
                 .set_source_dimensions(generation, Some((metadata.width, metadata.height)));
@@ -69,25 +89,28 @@ impl LumiaApp {
             if is_large {
                 self.large_image
                     .begin(path.clone(), generation, cancellation);
-                self.install_current_image(generation, cached.image());
                 self.large_image.mark_preview_ready(generation);
-            } else {
-                self.install_current_image(generation, cached.image());
+            }
+            self.install_current_image(generation, cached.image());
+            if self.viewer.rotation_quarter_turns() != 0 {
+                self.rebuild_rotated_image(None, cx);
             }
             self.loads.finish_decode(generation);
             self.ui.error_message = None;
             self.start_exif_metadata_load(path.clone(), generation, cx);
-            self.release_retired_images(window.as_deref_mut(), cx);
+            self.release_retired_images(window, cx);
             if needs_catalog_scan {
                 self.start_navigation_scan(path, generation, cx);
             } else {
-                self.sync_browser_panel(cx);
                 self.schedule_adjacent_preloads(cx);
             }
             cx.notify();
             return;
         }
 
+        let probe_path = path.clone();
+        let exif_path = path.clone();
+        let catalog_path = path.clone();
         cx.spawn(async move |this, cx| {
             let probe_task = cx
                 .background_executor()
@@ -163,6 +186,13 @@ impl LumiaApp {
                     if needs_large_image_decode {
                         this.large_image
                             .begin(path.clone(), generation, cancellation.clone());
+                        this.show_quick_jpeg_while_waiting(
+                            &path,
+                            generation,
+                            &cancellation,
+                            source_dimensions,
+                            cx,
+                        );
                         this.start_current_large_image_decode(
                             path.clone(),
                             generation,
@@ -320,6 +350,9 @@ impl LumiaApp {
                             .and_then(|document| document.metadata.clone());
                         let cached_file = this.loads.file_metadata().cloned();
                         this.install_current_image(generation, preview);
+                        if this.viewer.rotation_quarter_turns() != 0 {
+                            this.rebuild_rotated_image(None, cx);
+                        }
                         this.release_retired_images(None, cx);
                         if let (Some(metadata), Some(file)) = (cached_metadata, cached_file) {
                             this.store_cached_preview(

@@ -9,7 +9,7 @@ use anyhow::anyhow;
 use futures::{future::BoxFuture, AsyncReadExt as _, FutureExt as _, TryStreamExt as _};
 use http_client::{http, AsyncBody, HttpClient, Inner, RedirectPolicy, RequestTimeout, Url};
 use reqwest::redirect;
-use tokio::runtime::{Builder, Handle, Runtime};
+use tokio::runtime::{Builder, Runtime};
 
 static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| {
     Builder::new_multi_thread()
@@ -25,7 +25,6 @@ static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| {
 /// the adapter here avoids depending on an incompatible `gpui-pre` snapshot.
 pub(crate) struct ReqwestClient {
     clients: Mutex<HashMap<RedirectMode, reqwest::Client>>,
-    handle: Handle,
     user_agent: http::HeaderValue,
 }
 
@@ -39,12 +38,8 @@ enum RedirectMode {
 impl ReqwestClient {
     pub(crate) fn user_agent(agent: &str) -> anyhow::Result<Self> {
         let user_agent = http::HeaderValue::from_str(agent)?;
-        let mut headers = reqwest::header::HeaderMap::new();
-        headers.insert(reqwest::header::USER_AGENT, user_agent.clone());
-
         Ok(Self {
             clients: Mutex::new(HashMap::new()),
-            handle: RUNTIME.handle().clone(),
             user_agent,
         })
     }
@@ -122,7 +117,6 @@ impl HttpClient for ReqwestClient {
             request = request.timeout(timeout.0);
         }
 
-        let handle = self.handle.clone();
         async move {
             let body = match body.0 {
                 Inner::Empty => reqwest::Body::default(),
@@ -147,7 +141,7 @@ impl HttpClient for ReqwestClient {
             };
             let request = request.body(body);
 
-            let task = handle.spawn(request.send());
+            let task = RUNTIME.spawn(request.send());
             let _abort_on_drop = AbortOnDrop(Some(task.abort_handle()));
             let mut response = task.await??;
 

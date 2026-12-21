@@ -231,12 +231,13 @@ impl LumiaApp {
         let rotation = self.viewer.rotation_quarter_turns();
 
         let main_display = self.scaled_image_size(window);
-        // Tiled sources already have a preview and a detail layer. Resizing
-        // their preview cannot create detail and competes with tile jobs.
+        // Do not resample the previous file or a temporary first frame
+        // under the incoming path. Tiled sources have their own detail layer.
         let base = self.loads.display_image(rotation).filter(|_| {
-            !self
-                .image_path()
-                .is_some_and(|path| self.large_image.is_active(path))
+            !self.loads.is_decoding()
+                && !self
+                    .image_path()
+                    .is_some_and(|path| self.large_image.is_active(path))
         });
         let main_request = plan_display_resample(base, self.image_path(), filter, main_display);
 

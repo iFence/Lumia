@@ -23,7 +23,8 @@ pub use heif::{decode_heic, decode_heic_thumbnail, decode_heic_with_cancellation
 pub use large::decode_large_image_preview;
 pub use large::LargeImageError;
 pub use large::{
-    build_large_image_raster, large_image_worker_count, LargeImageRaster, PixelBudget,
+    build_large_image_raster, large_image_worker_count, try_compact_jpeg_preview, LargeImageRaster,
+    PixelBudget,
 };
 pub use large::{checked_bgra8_len, ImagePixelRect, LargeImagePolicy, TileCoordinate, TileLevel};
 pub use raster::{
