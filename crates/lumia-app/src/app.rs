@@ -66,7 +66,7 @@ impl LumiaApp {
         crate::shell::apply_native_dark_theme();
         let plugins = PluginUiState::new();
         let plugin_management = PluginManagementState::from_registry(&plugins.registry);
-        let browser = cx.new(|_| BrowserPanel::new());
+        let browser = cx.new(|_| BrowserPanel::new(&settings, component_palette));
         let mut app = Self {
             self_handle: WeakEntity::new_invalid(),
             focus_handle,

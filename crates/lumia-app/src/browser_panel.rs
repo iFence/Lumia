@@ -7,7 +7,7 @@ use gpui_kit::{
     div, px, rgb, size, AnyElement, Context, FontWeight, InteractiveElement, IntoElement,
     MouseButton, ParentElement, Pixels, Render, ScrollStrategy, Size, Styled, WeakEntity, Window,
 };
-use lumia_core::{ImageFileEntry, ImageSort, Language, SortDirection};
+use lumia_core::{AppSettings, ImageFileEntry, ImageSort, Language, SortDirection};
 
 use crate::app::LumiaApp;
 use crate::i18n::{tr, TextKey};
@@ -57,19 +57,19 @@ pub(crate) struct BrowserPanel {
 }
 
 impl BrowserPanel {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(settings: &AppSettings, palette: Palette) -> Self {
         Self {
             parent: WeakEntity::new_invalid(),
             entries: Vec::new(),
             row_sizes: Rc::new(Vec::new()),
             current_path: None,
             folder_name: String::new(),
-            favorites: Vec::new(),
-            sort: ImageSort::Name,
-            direction: SortDirection::Ascending,
-            favorites_only: false,
-            language: Language::English,
-            palette: Palette::dark(lumia_core::ThemeAccent::Blue),
+            favorites: settings.favorite_paths.iter().cloned().collect(),
+            sort: settings.browser_sort,
+            direction: settings.browser_sort_direction,
+            favorites_only: settings.browser_favorites_only,
+            language: settings.language,
+            palette,
             thumbnails: ThumbnailCache::default(),
             scroll_handle: VirtualListScrollHandle::new(),
         }
@@ -259,5 +259,35 @@ impl Render for BrowserPanel {
                 .track_scroll(&self.scroll_handle)
                 .into_any_element()
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    use lumia_core::ThemeAccent;
+
+    #[test]
+    fn new_uses_persisted_browser_preferences() {
+        let mut settings = AppSettings {
+            language: Language::Chinese,
+            browser_sort: ImageSort::Modified,
+            browser_sort_direction: SortDirection::Descending,
+            browser_favorites_only: true,
+            ..Default::default()
+        };
+        settings.favorite_paths.insert(PathBuf::from("photo.jpg"));
+        let palette = Palette::dark(ThemeAccent::Rose);
+
+        let panel = BrowserPanel::new(&settings, palette);
+
+        assert_eq!(panel.language, Language::Chinese);
+        assert_eq!(panel.sort, ImageSort::Modified);
+        assert_eq!(panel.direction, SortDirection::Descending);
+        assert!(panel.favorites_only);
+        assert_eq!(panel.favorites, vec![PathBuf::from("photo.jpg")]);
+        assert_eq!(panel.palette.accent, palette.accent);
     }
 }
