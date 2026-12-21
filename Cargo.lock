@@ -4381,7 +4381,7 @@ dependencies = [
 
 [[package]]
 name = "lumia-app"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -4421,7 +4421,7 @@ dependencies = [
 
 [[package]]
 name = "lumia-core"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "gif",
  "heic",
@@ -4447,7 +4447,7 @@ dependencies = [
 
 [[package]]
 name = "lumia-plugin-api"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "serde",
  "serde_json",
@@ -4455,7 +4455,7 @@ dependencies = [
 
 [[package]]
 name = "lumia-plugin-host"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "lumia-plugin-api",
  "serde",
@@ -4521,7 +4521,7 @@ dependencies = [
 
 [[package]]
 name = "lumia-setup"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "anyhow",
  "windows-sys 0.61.2",
@@ -4531,7 +4531,7 @@ dependencies = [
 
 [[package]]
 name = "lumia-svg-thumbnail"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "flate2",
  "resvg 0.46.0",

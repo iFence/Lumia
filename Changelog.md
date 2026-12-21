@@ -7,6 +7,19 @@ Conventions:
 - The content below the heading is what appears in the in-app update dialog
 - End each version section with `---` or by starting the next version heading
 
+## v0.2.6
+
+### 🚀 Improvements
+- **Faster large and progressive JPEG previews**: large JPEGs now show a compact 1/8-scale first frame sooner using a lower-memory progressive decoder path, while detailed tiles continue loading on demand.
+- **Faster image opening and browsing**: JPEG dimensions are read from file headers instead of decoding the full payload, common images use a single decode pass, and navigation reuses an in-progress neighbor preload instead of discarding it and starting over.
+- **Lighter folder browsing**: the thumbnail sidebar limits concurrent decodes, uses fast previews for very large JPEGs, and updates the selection without rebuilding the whole visible list.
+- **Faster startup**: the community plugin catalog now loads only when the Plugins settings page is opened, avoiding unnecessary startup and network work for users who never visit it.
+
+### 🐛 Bug Fixes
+- **Correct initial folder browser state**: on first launch, the left browser now immediately uses the saved language, favorites filter, sort order, and theme instead of starting with English defaults until a filter is clicked.
+
+---
+
 ## v0.2.5
 
 ### 🐛 Bug Fixes
