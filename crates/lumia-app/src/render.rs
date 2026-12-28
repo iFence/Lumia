@@ -168,22 +168,13 @@ impl LumiaApp {
                 if this.is_viewer_blocked() {
                     return;
                 }
-                let delta = match event.delta {
-                    ScrollDelta::Pixels(delta) => f32::from(delta.y),
-                    ScrollDelta::Lines(delta) => delta.y,
+                let Some(zoom_in) = scroll_zoom_direction(event.delta) else {
+                    return;
                 };
-                if delta > 0.0 {
-                    if this.comparison_active() {
-                        this.compare_scroll_zoom(false, event.position, window, cx);
-                    } else {
-                        this.scroll_zoom_at_cursor(false, event.position, window, cx);
-                    }
-                } else if delta < 0.0 {
-                    if this.comparison_active() {
-                        this.compare_scroll_zoom(true, event.position, window, cx);
-                    } else {
-                        this.scroll_zoom_at_cursor(true, event.position, window, cx);
-                    }
+                if this.comparison_active() {
+                    this.compare_scroll_zoom(zoom_in, event.position, window, cx);
+                } else {
+                    this.scroll_zoom_at_cursor(zoom_in, event.position, window, cx);
                 }
             }))
             .on_mouse_down(
@@ -393,5 +384,50 @@ impl LumiaApp {
                 .child(self.render_empty_state(palette, cx))
                 .children(self.render_image_info_overlay(window, cx))
         }
+    }
+}
+
+/// Positive vertical scroll deltas are wheel-up events and zoom inward.
+fn scroll_zoom_direction(delta: ScrollDelta) -> Option<bool> {
+    let delta_y = match delta {
+        ScrollDelta::Pixels(delta) => f32::from(delta.y),
+        ScrollDelta::Lines(delta) => delta.y,
+    };
+    if delta_y > 0.0 {
+        Some(true)
+    } else if delta_y < 0.0 {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::{point, px};
+
+    #[test]
+    fn mouse_wheel_up_zooms_in_and_down_zooms_out() {
+        assert_eq!(
+            scroll_zoom_direction(ScrollDelta::Lines(point(0.0, 1.0))),
+            Some(true)
+        );
+        assert_eq!(
+            scroll_zoom_direction(ScrollDelta::Lines(point(0.0, -1.0))),
+            Some(false)
+        );
+        assert_eq!(
+            scroll_zoom_direction(ScrollDelta::Pixels(point(px(0.0), px(24.0)))),
+            Some(true)
+        );
+        assert_eq!(
+            scroll_zoom_direction(ScrollDelta::Pixels(point(px(0.0), px(-24.0)))),
+            Some(false)
+        );
+        assert_eq!(
+            scroll_zoom_direction(ScrollDelta::Pixels(point(px(24.0), px(0.0)))),
+            None
+        );
     }
 }
