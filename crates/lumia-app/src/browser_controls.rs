@@ -57,9 +57,10 @@ impl LumiaApp {
             tooltip,
             palette,
             cx,
-            move |this, _, cx| {
+            move |this, window, cx| {
                 if let Some(path) = path.clone() {
                     this.toggle_favorite(path, cx);
+                    this.focus_viewer(window, cx);
                 }
             },
         )

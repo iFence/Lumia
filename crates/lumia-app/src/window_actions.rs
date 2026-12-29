@@ -161,7 +161,12 @@ impl LumiaApp {
                 Some(anchor) => edit_menu_zone_contains(anchor, x, y, viewport_height),
             }
         };
-        let mut changed = self.update_folder_browser_hover(x);
+        let search_focused = self.browser.read(cx).search_has_focus(window, cx);
+        let mut changed = if search_focused {
+            false
+        } else {
+            self.update_folder_browser_hover(x)
+        };
         let show_status_bar = should_show_status_bar(
             self.ui.status_bar_locked,
             y,

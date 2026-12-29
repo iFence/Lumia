@@ -44,6 +44,11 @@ impl Render for LumiaApp {
             .on_action(cx.listener(Self::compare_images))
             .on_action(cx.listener(Self::toggle_comparison_target_action))
             .on_action(cx.listener(Self::close_comparison_action))
+            .on_action(cx.listener(Self::previous_folder))
+            .on_action(cx.listener(Self::next_folder))
+            .on_action(cx.listener(Self::toggle_current_favorite))
+            .on_action(cx.listener(Self::delete_current_image_action))
+            .on_action(cx.listener(Self::focus_browser_search_action))
             .on_action(cx.listener(Self::apply_selected_resample_filter))
             .on_action(cx.listener(Self::rotate_counter_clockwise))
             .on_action(|_: &Quit, _: &mut Window, cx: &mut App| cx.quit())
@@ -97,6 +102,11 @@ impl LumiaApp {
 
     fn render_empty_state(&self, palette: Palette, _cx: &mut Context<Self>) -> impl IntoElement {
         let language = self.settings.language;
+        let can_reopen_last_folder = self
+            .settings
+            .last_folder
+            .as_ref()
+            .is_some_and(|folder| folder.is_dir());
 
         div()
             .id("empty-state")
@@ -140,6 +150,28 @@ impl LumiaApp {
                     })
                     .child(tr(language, TextKey::EmptyStateOpenButton)),
             )
+            .children(can_reopen_last_folder.then(|| {
+                div()
+                    .id("empty-state-last-folder-button")
+                    .px_4()
+                    .py_2()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .border_1()
+                    .border_color(rgb(palette.border))
+                    .text_color(rgb(palette.text))
+                    .hover(move |style| style.bg(rgb(palette.button_hover)))
+                    .on_mouse_down(MouseButton::Left, {
+                        let self_handle = self.self_handle.clone();
+                        move |_, window, cx| {
+                            cx.stop_propagation();
+                            let _ = self_handle.update(cx, |this, cx| {
+                                this.reopen_last_folder(Some(window), cx);
+                            });
+                        }
+                    })
+                    .child(tr(language, TextKey::OpenLastFolder))
+            }))
     }
 
     fn render_viewer(
@@ -280,6 +312,12 @@ impl LumiaApp {
             let prepared = self
                 .loads
                 .display_image(self.viewer.rotation_quarter_turns());
+            let image_ready = !self.loads.is_transitioning()
+                && (prepared.is_some()
+                    || path
+                        .extension()
+                        .and_then(|extension| extension.to_str())
+                        .is_some_and(|extension| extension.eq_ignore_ascii_case("svg")));
             let display_size = self.scaled_image_size(window);
             // Prefer a filtered, display-sized bitmap; while a new scale is
             // processing, keep showing the previous filtered bitmap instead
@@ -366,8 +404,11 @@ impl LumiaApp {
                                 .justify_center()
                                 .on_children_prepainted(move |bounds, _, cx| {
                                     if let Some(bounds) = bounds.first() {
-                                        let _ = image_handle.update(cx, |this, _| {
+                                        let _ = image_handle.update(cx, |this, cx| {
                                             this.ui.viewer_image_bounds = Some(*bounds);
+                                            if image_ready {
+                                                this.complete_startup_benchmark(cx);
+                                            }
                                         });
                                     }
                                 })

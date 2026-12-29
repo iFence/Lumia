@@ -4393,6 +4393,7 @@ dependencies = [
  "gpui_http_client",
  "hex",
  "image",
+ "libc",
  "lumia-core",
  "lumia-plugin-api",
  "lumia-plugin-host",

@@ -46,7 +46,7 @@ impl PrimaryInstance {
                         InstanceRequest::OpenFile(path) => Some(path),
                         InstanceRequest::Activate => None,
                     };
-                    crate::bootstrap::open_viewer_window(path, cx);
+                    crate::bootstrap::open_viewer_window(path, None, cx);
                 });
             }
         })

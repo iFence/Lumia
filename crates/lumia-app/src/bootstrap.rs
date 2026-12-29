@@ -1,4 +1,4 @@
-use std::{path::PathBuf, sync::Arc, thread};
+use std::{path::PathBuf, sync::Arc, thread, time::Instant};
 
 use async_channel;
 use gpui_kit::{px, size, App, AppContext, Bounds, TaskExt as _, WindowBounds, WindowOptions};
@@ -11,7 +11,10 @@ use crate::{
 
 const LARGE_IMAGE_DISK_CACHE_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 
-pub(crate) fn run_gui(initial_path: Option<PathBuf>) -> anyhow::Result<()> {
+pub(crate) fn run_gui(
+    initial_path: Option<PathBuf>,
+    startup_started: Option<Instant>,
+) -> anyhow::Result<()> {
     let Some(primary_instance) = single_instance::acquire(initial_path.as_deref())? else {
         return Ok(());
     };
@@ -41,7 +44,7 @@ pub(crate) fn run_gui(initial_path: Option<PathBuf>) -> anyhow::Result<()> {
         set_macos_dock_icon();
         cx.on_action(|_: &Quit, cx| cx.quit());
 
-        open_viewer_window(initial_path, cx);
+        open_viewer_window(initial_path, startup_started, cx);
         primary_instance.listen(cx);
         crate::platform_open::listen(platform_open_receiver, cx);
         cx.activate(true);
@@ -50,7 +53,11 @@ pub(crate) fn run_gui(initial_path: Option<PathBuf>) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub(crate) fn open_viewer_window(initial_path: Option<PathBuf>, cx: &mut App) {
+pub(crate) fn open_viewer_window(
+    initial_path: Option<PathBuf>,
+    startup_started: Option<Instant>,
+    cx: &mut App,
+) {
     let bounds = Bounds::centered(None, size(px(1200.0), px(800.0)), cx);
     gpui_kit::open_window(
         WindowOptions {
@@ -66,7 +73,8 @@ pub(crate) fn open_viewer_window(initial_path: Option<PathBuf>, cx: &mut App) {
         },
         cx,
         move |window, cx| {
-            let view = cx.new(|cx| LumiaApp::new(window, cx, initial_path.clone()));
+            let view =
+                cx.new(|cx| LumiaApp::new(window, cx, initial_path.clone(), startup_started));
             view.update(cx, |app, cx| {
                 app.set_self_handle(view.downgrade(), cx);
                 app.maybe_check_for_updates_on_startup(cx);

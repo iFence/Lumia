@@ -7,10 +7,11 @@ use crate::app::LumiaApp;
 use crate::palette::{apply_component_theme, Palette};
 use crate::persistence::save_settings;
 use crate::{
-    About, CloseComparison, CompareImages, ExitFullscreen, NextImage, OpenFile, OpenSettings,
-    PreviousImage, Quit, SelectLanguage, SelectResampleFilter, SelectThemeAccent,
-    ToggleComparisonTarget, ToggleFullscreen, ToggleImageInfo, ToggleStatusBarLock, ZoomFit,
-    ZoomIn, ZoomOut,
+    About, CloseComparison, CompareImages, DeleteImage, ExitFullscreen, FocusBrowserSearch,
+    NextFolder, NextImage, OpenFile, OpenSettings, PreviousFolder, PreviousImage, Quit,
+    SelectLanguage, SelectResampleFilter, SelectThemeAccent, ToggleComparisonTarget,
+    ToggleFavorite, ToggleFullscreen, ToggleImageInfo, ToggleStatusBarLock, ZoomFit, ZoomIn,
+    ZoomOut,
 };
 
 impl LumiaApp {
@@ -114,6 +115,13 @@ impl LumiaApp {
         let shortcuts = &self.settings.shortcuts;
         let mut bindings = Vec::new();
         let lumia_context = KeyBindingContextPredicate::parse("Lumia").ok().map(Rc::new);
+        let viewer_context = KeyBindingContextPredicate::parse("Lumia && !Input")
+            .ok()
+            .map(Rc::new);
+        let non_comparison_context =
+            KeyBindingContextPredicate::parse("Lumia && !Input && !Comparison")
+                .ok()
+                .map(Rc::new);
 
         if let Some(key) = shortcuts.get(&ShortcutId::OpenFile) {
             bindings.extend(load_shortcut_binding(
@@ -183,7 +191,7 @@ impl LumiaApp {
             bindings.extend(load_shortcut_binding(
                 key,
                 NextImage,
-                lumia_context.clone(),
+                viewer_context.clone(),
                 cx,
             ));
         }
@@ -191,7 +199,7 @@ impl LumiaApp {
             bindings.extend(load_shortcut_binding(
                 key,
                 PreviousImage,
-                lumia_context.clone(),
+                viewer_context.clone(),
                 cx,
             ));
         }
@@ -207,7 +215,47 @@ impl LumiaApp {
             bindings.extend(load_shortcut_binding(key, About, lumia_context.clone(), cx));
         }
         if let Some(key) = shortcuts.get(&ShortcutId::Quit) {
-            bindings.extend(load_shortcut_binding(key, Quit, lumia_context, cx));
+            bindings.extend(load_shortcut_binding(key, Quit, lumia_context.clone(), cx));
+        }
+        if let Some(key) = shortcuts.get(&ShortcutId::PreviousFolder) {
+            bindings.extend(load_shortcut_binding(
+                key,
+                PreviousFolder,
+                non_comparison_context.clone(),
+                cx,
+            ));
+        }
+        if let Some(key) = shortcuts.get(&ShortcutId::NextFolder) {
+            bindings.extend(load_shortcut_binding(
+                key,
+                NextFolder,
+                non_comparison_context.clone(),
+                cx,
+            ));
+        }
+        if let Some(key) = shortcuts.get(&ShortcutId::ToggleFavorite) {
+            bindings.extend(load_shortcut_binding(
+                key,
+                ToggleFavorite,
+                non_comparison_context.clone(),
+                cx,
+            ));
+        }
+        if let Some(key) = shortcuts.get(&ShortcutId::DeleteImage) {
+            bindings.extend(load_shortcut_binding(
+                key,
+                DeleteImage,
+                non_comparison_context.clone(),
+                cx,
+            ));
+        }
+        if let Some(key) = shortcuts.get(&ShortcutId::FocusBrowserSearch) {
+            bindings.extend(load_shortcut_binding(
+                key,
+                FocusBrowserSearch,
+                non_comparison_context,
+                cx,
+            ));
         }
         bindings.extend(comparison_keybindings());
         cx.bind_keys(bindings);
@@ -313,6 +361,11 @@ fn is_lumia_shortcut_action(action: &dyn Action) -> bool {
         || action.as_any().is::<CompareImages>()
         || action.as_any().is::<ToggleComparisonTarget>()
         || action.as_any().is::<CloseComparison>()
+        || action.as_any().is::<PreviousFolder>()
+        || action.as_any().is::<NextFolder>()
+        || action.as_any().is::<ToggleFavorite>()
+        || action.as_any().is::<DeleteImage>()
+        || action.as_any().is::<FocusBrowserSearch>()
 }
 
 fn preserve_non_lumia_bindings<'a>(
@@ -376,5 +429,28 @@ mod tests {
 
         assert_eq!(preserved.len(), 1);
         assert!(preserved[0].action().as_any().is::<Paste>());
+    }
+
+    #[test]
+    fn image_navigation_does_not_steal_arrow_keys_from_text_inputs() {
+        let keymap = Keymap::new(vec![KeyBinding::new(
+            "right",
+            NextImage,
+            Some("Lumia && !Input"),
+        )]);
+        let key = [Keystroke::parse("right").unwrap()];
+
+        let (viewer_matches, _) =
+            keymap.bindings_for_input(&key, &[KeyContext::parse("Lumia").unwrap()]);
+        let (input_matches, _) = keymap.bindings_for_input(
+            &key,
+            &[
+                KeyContext::parse("Lumia").unwrap(),
+                KeyContext::parse("Input").unwrap(),
+            ],
+        );
+
+        assert_eq!(viewer_matches.len(), 1);
+        assert!(input_matches.is_empty());
     }
 }

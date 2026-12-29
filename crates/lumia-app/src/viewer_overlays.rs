@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use gpui_kit::component::{Icon, IconName};
 use gpui_kit::{
     div, point, px, rgb, AnyElement, Context, InteractiveElement, IntoElement, Keystroke,
@@ -153,6 +155,11 @@ impl LumiaApp {
     ) -> Option<impl IntoElement> {
         let language = self.settings.language;
         let has_image = self.viewer.has_document();
+        let can_reopen_last_folder = self
+            .settings
+            .last_folder
+            .as_ref()
+            .is_some_and(|folder| folder.is_dir());
         // `metadata` is populated for every supported format, so check for
         // actual EXIF fields rather than mere metadata presence — otherwise
         // the copy action would silently produce empty text for images
@@ -169,6 +176,11 @@ impl LumiaApp {
             TextKey::ExitFullscreen
         } else {
             TextKey::Fullscreen
+        };
+        let favorite_label = if self.image_path().is_some_and(|path| self.is_favorite(path)) {
+            TextKey::RemoveFavorite
+        } else {
+            TextKey::AddFavorite
         };
         let plugin_items = self.plugins.context_menu_items(
             language_code(self.settings.language),
@@ -214,6 +226,37 @@ impl LumiaApp {
                     cx,
                     |this, _, window, cx| {
                         this.open_url_dialog(window, cx);
+                    },
+                ))
+                .child(context_menu_item_enabled(
+                    "open-last-folder-menu-item",
+                    tr(language, TextKey::OpenLastFolder),
+                    can_reopen_last_folder,
+                    None,
+                    palette,
+                    cx,
+                    |this, _, window, cx| {
+                        this.ui.context_menu_position = None;
+                        this.reopen_last_folder(Some(window), cx);
+                    },
+                ))
+                .child(context_menu_item_enabled(
+                    "favorite-menu-item",
+                    tr(language, favorite_label),
+                    has_image,
+                    Keystroke::parse_with_os(
+                        &self.get_shortcut_binding(ShortcutId::ToggleFavorite),
+                        cx.platform_info().os,
+                    )
+                    .ok(),
+                    palette,
+                    cx,
+                    |this, _, window, cx| {
+                        if let Some(path) = this.image_path().map(Path::to_path_buf) {
+                            this.toggle_favorite(path, cx);
+                            this.ui.context_menu_position = None;
+                            this.focus_viewer(window, cx);
+                        }
                     },
                 ))
                 .child(context_menu_item_enabled(
@@ -297,7 +340,11 @@ impl LumiaApp {
                     "delete-menu-item",
                     tr(language, TextKey::Delete),
                     has_image,
-                    None,
+                    Keystroke::parse_with_os(
+                        &self.get_shortcut_binding(ShortcutId::DeleteImage),
+                        cx.platform_info().os,
+                    )
+                    .ok(),
                     palette,
                     cx,
                     |this, _, window, cx| {
@@ -354,7 +401,7 @@ impl LumiaApp {
 }
 
 fn context_menu_height(plugin_item_count: usize) -> f32 {
-    2.0 + 8.0 + (12 + plugin_item_count) as f32 * CONTEXT_MENU_ITEM_HEIGHT + 3.0 * 9.0
+    2.0 + 8.0 + (14 + plugin_item_count) as f32 * CONTEXT_MENU_ITEM_HEIGHT + 3.0 * 9.0
 }
 
 fn clamp_menu_coordinate(
@@ -379,7 +426,7 @@ mod tests {
         );
         assert_eq!(
             clamp_menu_coordinate(590.0, 600.0, context_menu_height(0), STATUS_BAR_HEIGHT),
-            183.0
+            127.0
         );
     }
 

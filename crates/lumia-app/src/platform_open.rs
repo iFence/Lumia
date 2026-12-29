@@ -10,7 +10,7 @@ pub(crate) fn file_path(url: &str) -> Option<PathBuf> {
 pub(crate) fn listen(receiver: Receiver<PathBuf>, cx: &mut App) {
     cx.spawn(async move |cx| {
         while let Ok(path) = receiver.recv().await {
-            cx.update(|cx| crate::bootstrap::open_viewer_window(Some(path), cx));
+            cx.update(|cx| crate::bootstrap::open_viewer_window(Some(path), None, cx));
         }
     })
     .detach();

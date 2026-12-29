@@ -10,6 +10,20 @@ pub(crate) const MAX_ANIMATION_FRAME_BYTES: u64 = 48 * 1024 * 1024;
 /// its full decode. Below it the extra decode costs more than it saves.
 pub(crate) const PROGRESSIVE_STATIC_MIN_BYTES: u64 = 8 * 1024 * 1024;
 
+pub(crate) fn is_heif_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            extension.eq_ignore_ascii_case("heic") || extension.eq_ignore_ascii_case("heif")
+        })
+}
+
+pub(crate) fn is_svg_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("svg"))
+}
+
 /// Medium JPEGs (too small to tile, big enough that full decode is
 /// noticeable) display a scaled preview first, then swap in full quality.
 pub(crate) fn should_use_progressive_static_decode(
@@ -110,5 +124,12 @@ mod tests {
             4000,
             Some(AnimatedImageFormat::Gif)
         ));
+    }
+
+    #[test]
+    fn extension_helpers_are_case_insensitive() {
+        assert!(is_heif_path(Path::new("photo.HEIC")));
+        assert!(is_svg_path(Path::new("vector.SVG")));
+        assert!(!is_svg_path(Path::new("vector.png")));
     }
 }

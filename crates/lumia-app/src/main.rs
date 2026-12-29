@@ -13,7 +13,9 @@ mod bootstrap;
 mod browser_actions;
 mod browser_controls;
 mod browser_panel;
+mod browser_panel_controls;
 mod browser_panel_render;
+mod browser_state;
 mod cli;
 mod common_decode;
 mod community_index;
@@ -68,6 +70,7 @@ mod settings_ui;
 mod shell;
 mod single_instance;
 mod slideshow;
+mod startup_benchmark;
 mod status_bar;
 mod status_bar_comparison;
 mod thumbnails;
@@ -77,6 +80,7 @@ mod update_check;
 mod url_download;
 mod util;
 mod viewer_actions;
+mod viewer_benchmark;
 mod viewer_files;
 mod viewer_overlays;
 mod widgets;
@@ -150,11 +154,17 @@ actions!(
         CompareImages,
         ToggleComparisonTarget,
         CloseComparison,
+        PreviousFolder,
+        NextFolder,
+        ToggleFavorite,
+        DeleteImage,
+        FocusBrowserSearch,
         Quit
     ]
 );
 
 fn main() -> anyhow::Result<()> {
+    let process_started = std::time::Instant::now();
     let command = cli::parse();
 
     match command {
@@ -179,6 +189,10 @@ fn main() -> anyhow::Result<()> {
             );
             Ok(())
         }
+        cli::CliCommand::BenchmarkImages(path) => viewer_benchmark::run(&path, process_started),
+        cli::CliCommand::BenchmarkStartup(path) => {
+            bootstrap::run_gui(Some(path), Some(process_started))
+        }
         #[cfg(target_os = "windows")]
         cli::CliCommand::RepairFileAssociations => shell::repair_legacy_file_associations(),
         #[cfg(target_os = "windows")]
@@ -193,13 +207,13 @@ fn main() -> anyhow::Result<()> {
             println!("Lumia removed the SVG thumbnail provider from Explorer.");
             Ok(())
         }
-        cli::CliCommand::OpenFile(path) => bootstrap::run_gui(Some(path)),
+        cli::CliCommand::OpenFile(path) => bootstrap::run_gui(Some(path), None),
         cli::CliCommand::Normal => {
             #[cfg(target_os = "windows")]
             ensure_file_associations_on_first_launch();
             #[cfg(target_os = "windows")]
             ensure_svg_thumbnail_handler();
-            bootstrap::run_gui(None)
+            bootstrap::run_gui(None, None)
         }
     }
 }

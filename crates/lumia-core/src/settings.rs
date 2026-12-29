@@ -20,6 +20,11 @@ pub enum ShortcutId {
     OpenSettings,
     About,
     Quit,
+    PreviousFolder,
+    NextFolder,
+    ToggleFavorite,
+    DeleteImage,
+    FocusBrowserSearch,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -51,6 +56,8 @@ pub struct AppSettings {
     pub skipped_update_version: Option<String>,
     #[serde(default)]
     pub url_download_directory: Option<PathBuf>,
+    #[serde(default)]
+    pub last_folder: Option<PathBuf>,
 }
 
 fn default_check_updates_on_startup() -> bool {
@@ -82,6 +89,7 @@ impl Default for AppSettings {
             check_updates_on_startup: true,
             skipped_update_version: None,
             url_download_directory: None,
+            last_folder: None,
         }
     }
 }
@@ -106,6 +114,11 @@ pub fn default_shortcuts() -> HashMap<ShortcutId, String> {
         map.insert(ShortcutId::OpenSettings, "cmd-,".into());
         map.insert(ShortcutId::About, "cmd-h".into());
         map.insert(ShortcutId::Quit, "cmd-q".into());
+        map.insert(ShortcutId::PreviousFolder, "alt-left".into());
+        map.insert(ShortcutId::NextFolder, "alt-right".into());
+        map.insert(ShortcutId::ToggleFavorite, "f".into());
+        map.insert(ShortcutId::DeleteImage, "cmd-backspace".into());
+        map.insert(ShortcutId::FocusBrowserSearch, "cmd-f".into());
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -122,6 +135,11 @@ pub fn default_shortcuts() -> HashMap<ShortcutId, String> {
         map.insert(ShortcutId::OpenSettings, "ctrl-,".into());
         map.insert(ShortcutId::About, "ctrl-h".into());
         map.insert(ShortcutId::Quit, "ctrl-q".into());
+        map.insert(ShortcutId::PreviousFolder, "alt-left".into());
+        map.insert(ShortcutId::NextFolder, "alt-right".into());
+        map.insert(ShortcutId::ToggleFavorite, "f".into());
+        map.insert(ShortcutId::DeleteImage, "delete".into());
+        map.insert(ShortcutId::FocusBrowserSearch, "ctrl-f".into());
     }
     map
 }
@@ -200,6 +218,7 @@ mod tests {
             check_updates_on_startup: false,
             skipped_update_version: Some("0.1.1".into()),
             url_download_directory: Some(PathBuf::from("downloads")),
+            last_folder: Some(PathBuf::from("photos")),
         };
 
         let json = serde_json::to_string(&settings).expect("serialize settings");
@@ -219,6 +238,7 @@ mod tests {
         assert!(!parsed.browser_favorites_only);
         assert!(parsed.favorite_paths.is_empty());
         assert!(parsed.url_download_directory.is_none());
+        assert!(parsed.last_folder.is_none());
     }
 
     #[test]
@@ -253,6 +273,17 @@ mod tests {
             serde_json::from_str(json).expect("deserialize with empty shortcuts");
         assert_eq!(parsed.theme_accent, ThemeAccent::Blue);
         assert_eq!(parsed.shortcuts, default_shortcuts());
+    }
+
+    #[test]
+    fn browsing_and_file_actions_have_keyboard_defaults() {
+        let shortcuts = default_shortcuts();
+
+        assert!(shortcuts.contains_key(&ShortcutId::PreviousFolder));
+        assert!(shortcuts.contains_key(&ShortcutId::NextFolder));
+        assert!(shortcuts.contains_key(&ShortcutId::ToggleFavorite));
+        assert!(shortcuts.contains_key(&ShortcutId::DeleteImage));
+        assert!(shortcuts.contains_key(&ShortcutId::FocusBrowserSearch));
     }
 
     #[test]

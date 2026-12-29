@@ -78,13 +78,22 @@ impl LumiaApp {
         // executor lets rfd dispatch the panel onto the main run loop safely.
         let window_handle = window.map(|window| window.window_handle());
         let handle = self.self_handle.clone();
+        let initial_directory = self
+            .settings
+            .last_folder
+            .clone()
+            .filter(|folder| folder.is_dir());
+        let focus_handle = self.focus_handle.clone();
         cx.spawn(async move |_this, cx| {
             let picked = cx
                 .background_executor()
                 .spawn(async move {
-                    rfd::FileDialog::new()
-                        .add_filter("Images", supported_image_extensions())
-                        .pick_file()
+                    let mut dialog =
+                        rfd::FileDialog::new().add_filter("Images", supported_image_extensions());
+                    if let Some(directory) = initial_directory {
+                        dialog = dialog.set_directory(directory);
+                    }
+                    dialog.pick_file()
                 })
                 .await;
             let Some(path) = picked else { return };
@@ -96,8 +105,9 @@ impl LumiaApp {
                 let title = handle
                     .update(cx, |this, _| this.window_title.clone())
                     .unwrap_or_default();
-                let _ = window_handle.update(cx, |_, window, _| {
+                let _ = window_handle.update(cx, |_, window, cx| {
                     window.set_window_title(&title);
+                    window.focus(&focus_handle, cx);
                 });
             }
         })
@@ -120,9 +130,13 @@ impl LumiaApp {
         let url_input_for_content = url_input.clone();
         let url_input_focus = url_input.focus_handle(cx);
         let url_download_directory = self.settings.url_download_directory.clone();
+        let window_handle = window.window_handle();
+        let focus_handle = self.focus_handle.clone();
         window.open_dialog(cx, move |dialog, _, _| {
             let url_input_for_ok = url_input_for_ok.clone();
             let url_input_for_content = url_input_for_content.clone();
+            let window_handle = window_handle.clone();
+            let focus_handle = focus_handle.clone();
             dialog
                 .title(tr(language, TextKey::OpenUrlDialogTitle))
                 .close_button(true)
@@ -139,6 +153,8 @@ impl LumiaApp {
                     let self_handle = self_handle.clone();
                     let url_download_directory = url_download_directory.clone();
                     move |_, _window, cx| {
+                        let window_handle = window_handle.clone();
+                        let focus_handle = focus_handle.clone();
                         let url = url_input.read(cx).value().trim().to_string();
                         if !url.starts_with("http://") && !url.starts_with("https://") {
                             let _ = self_handle.update(cx, |this, cx| {
@@ -158,6 +174,9 @@ impl LumiaApp {
                                     let _ = handle.update(cx, |this, cx| {
                                         this.load_image(path, None, cx);
                                         cx.notify();
+                                    });
+                                    let _ = window_handle.update(cx, |_, window, cx| {
+                                        window.focus(&focus_handle, cx);
                                     });
                                 }
                                 Err(error) => {

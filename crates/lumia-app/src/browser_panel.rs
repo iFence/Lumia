@@ -2,10 +2,12 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::SystemTime;
 
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{v_virtual_list, Icon, IconName, VirtualListScrollHandle};
 use gpui_kit::{
-    div, px, rgb, size, AnyElement, Context, FontWeight, InteractiveElement, IntoElement,
-    MouseButton, ParentElement, Pixels, Render, ScrollStrategy, Size, Styled, WeakEntity, Window,
+    div, px, rgb, size, AnyElement, App, AppContext, Context, Entity, Focusable, FontWeight,
+    InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Render, ScrollStrategy,
+    Size, Styled, Subscription, WeakEntity, Window,
 };
 use lumia_core::{AppSettings, ImageFileEntry, ImageSort, Language, SortDirection};
 
@@ -40,38 +42,114 @@ impl BrowserEntry {
     }
 }
 
-pub(crate) struct BrowserPanel {
-    pub(crate) parent: WeakEntity<LumiaApp>,
-    pub(crate) entries: Vec<BrowserEntry>,
-    pub(crate) row_sizes: Rc<Vec<Size<Pixels>>>,
+pub(crate) struct BrowserSnapshot {
+    pub(crate) entries: Vec<ImageFileEntry>,
+    pub(crate) total_entries: usize,
     pub(crate) current_path: Option<PathBuf>,
-    pub(crate) folder_name: String,
     pub(crate) favorites: Vec<PathBuf>,
+    pub(crate) available_extensions: Vec<String>,
+    pub(crate) query: String,
+    pub(crate) extension_filter: Option<String>,
     pub(crate) sort: ImageSort,
     pub(crate) direction: SortDirection,
     pub(crate) favorites_only: bool,
+    pub(crate) can_go_back: bool,
+    pub(crate) can_go_forward: bool,
+    pub(crate) scanning: bool,
+    pub(crate) scan_error: Option<String>,
     pub(crate) language: Language,
     pub(crate) palette: Palette,
-    pub(crate) thumbnails: ThumbnailCache,
-    pub(crate) scroll_handle: VirtualListScrollHandle,
 }
 
-impl BrowserPanel {
-    pub(crate) fn new(settings: &AppSettings, palette: Palette) -> Self {
+struct BrowserPreferences {
+    favorites: Vec<PathBuf>,
+    sort: ImageSort,
+    direction: SortDirection,
+    favorites_only: bool,
+    language: Language,
+    palette: Palette,
+}
+
+impl BrowserPreferences {
+    fn from_settings(settings: &AppSettings, palette: Palette) -> Self {
         Self {
-            parent: WeakEntity::new_invalid(),
-            entries: Vec::new(),
-            row_sizes: Rc::new(Vec::new()),
-            current_path: None,
-            folder_name: String::new(),
             favorites: settings.favorite_paths.iter().cloned().collect(),
             sort: settings.browser_sort,
             direction: settings.browser_sort_direction,
             favorites_only: settings.browser_favorites_only,
             language: settings.language,
             palette,
+        }
+    }
+}
+
+pub(crate) struct BrowserPanel {
+    pub(crate) parent: WeakEntity<LumiaApp>,
+    pub(crate) entries: Vec<BrowserEntry>,
+    pub(crate) row_sizes: Rc<Vec<Size<Pixels>>>,
+    pub(crate) current_path: Option<PathBuf>,
+    current_directory: Option<PathBuf>,
+    pub(crate) folder_name: String,
+    pub(crate) favorites: Vec<PathBuf>,
+    pub(crate) available_extensions: Vec<String>,
+    pub(crate) total_entries: usize,
+    pub(crate) search_query: String,
+    pub(crate) extension_filter: Option<String>,
+    pub(crate) sort: ImageSort,
+    pub(crate) direction: SortDirection,
+    pub(crate) favorites_only: bool,
+    pub(crate) can_go_back: bool,
+    pub(crate) can_go_forward: bool,
+    pub(crate) scanning: bool,
+    pub(crate) scan_error: Option<String>,
+    pub(crate) show_format_menu: bool,
+    pub(crate) language: Language,
+    placeholder_language: Language,
+    pub(crate) palette: Palette,
+    pub(crate) thumbnails: ThumbnailCache,
+    pub(crate) scroll_handle: VirtualListScrollHandle,
+    pub(crate) search_input: Entity<InputState>,
+    _search_subscription: Subscription,
+}
+
+impl BrowserPanel {
+    pub(crate) fn new(
+        window: &mut Window,
+        settings: &AppSettings,
+        palette: Palette,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let placeholder = tr(settings.language, TextKey::SearchImagesPlaceholder);
+        let search_input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+        let search_subscription = cx.subscribe_in(&search_input, window, Self::handle_search_input);
+        let preferences = BrowserPreferences::from_settings(settings, palette);
+        Self {
+            parent: WeakEntity::new_invalid(),
+            entries: Vec::new(),
+            row_sizes: Rc::new(Vec::new()),
+            current_path: None,
+            current_directory: None,
+            folder_name: String::new(),
+            favorites: preferences.favorites,
+            available_extensions: Vec::new(),
+            total_entries: 0,
+            search_query: String::new(),
+            extension_filter: None,
+            sort: preferences.sort,
+            direction: preferences.direction,
+            favorites_only: preferences.favorites_only,
+            can_go_back: false,
+            can_go_forward: false,
+            scanning: false,
+            scan_error: None,
+            show_format_menu: false,
+            language: preferences.language,
+            placeholder_language: preferences.language,
+            palette: preferences.palette,
             thumbnails: ThumbnailCache::default(),
             scroll_handle: VirtualListScrollHandle::new(),
+            search_input,
+            _search_subscription: search_subscription,
         }
     }
 
@@ -79,20 +157,21 @@ impl BrowserPanel {
         self.parent = parent;
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn set_snapshot(
-        &mut self,
-        entries: &[ImageFileEntry],
-        current_path: Option<PathBuf>,
-        favorites: Vec<PathBuf>,
-        sort: ImageSort,
-        direction: SortDirection,
-        favorites_only: bool,
-        language: Language,
-        palette: Palette,
-        cx: &mut Context<Self>,
-    ) {
-        self.entries = entries
+    pub(crate) fn set_snapshot(&mut self, snapshot: BrowserSnapshot, cx: &mut Context<Self>) {
+        let directory = snapshot
+            .current_path
+            .as_deref()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf);
+        if self.current_directory != directory {
+            for dropped in self.thumbnails.retain_directory(directory.as_deref()) {
+                cx.drop_image(dropped, None);
+            }
+            self.current_directory = directory;
+            self.show_format_menu = false;
+        }
+        self.entries = snapshot
+            .entries
             .iter()
             .map(BrowserEntry::from_file)
             .collect::<Vec<_>>();
@@ -102,13 +181,84 @@ impl BrowserPanel {
                 .map(|_| size(px(1.0), px(ROW_HEIGHT)))
                 .collect(),
         );
-        self.favorites = favorites;
-        self.sort = sort;
-        self.direction = direction;
-        self.favorites_only = favorites_only;
-        self.language = language;
-        self.palette = palette;
-        self.set_current_path(current_path, cx);
+        self.total_entries = snapshot.total_entries;
+        self.favorites = snapshot.favorites;
+        self.available_extensions = snapshot.available_extensions;
+        self.search_query = snapshot.query;
+        self.extension_filter = snapshot.extension_filter;
+        self.sort = snapshot.sort;
+        self.direction = snapshot.direction;
+        self.favorites_only = snapshot.favorites_only;
+        self.can_go_back = snapshot.can_go_back;
+        self.can_go_forward = snapshot.can_go_forward;
+        self.scanning = snapshot.scanning;
+        self.scan_error = snapshot.scan_error;
+        self.language = snapshot.language;
+        self.palette = snapshot.palette;
+        self.set_current_path(snapshot.current_path, cx);
+    }
+
+    fn handle_search_input(
+        &mut self,
+        input: &Entity<InputState>,
+        event: &InputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            InputEvent::Change => {
+                let query = input.read(cx).value().to_string();
+                if self.search_query == query {
+                    return;
+                }
+                self.search_query = query.clone();
+                let parent = self.parent.clone();
+                window.defer(cx, move |_, cx| {
+                    let _ = parent.update(cx, |app, cx| {
+                        app.set_browser_query(query, cx);
+                    });
+                });
+            }
+            InputEvent::PressEnter {
+                secondary: false, ..
+            } => {
+                let Some(path) = self.entries.first().map(|entry| entry.path.clone()) else {
+                    return;
+                };
+                let parent = self.parent.clone();
+                window.defer(cx, move |window, cx| {
+                    let _ = parent.update(cx, |app, cx| {
+                        app.open_browser_image(path.clone(), Some(window), cx);
+                    });
+                });
+            }
+            _ => {}
+        }
+    }
+
+    pub(crate) fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search_input.focus_handle(cx).focus(window, cx);
+    }
+
+    pub(crate) fn search_has_focus(&self, window: &Window, cx: &App) -> bool {
+        self.search_input
+            .focus_handle(cx)
+            .contains_focused(window, cx)
+    }
+
+    fn sync_search_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.search_query != self.search_input.read(cx).value() {
+            let query = self.search_query.clone();
+            self.search_input
+                .update(cx, |input, cx| input.set_value(query, window, cx));
+        }
+        if self.placeholder_language != self.language {
+            let placeholder = tr(self.language, TextKey::SearchImagesPlaceholder);
+            self.search_input.update(cx, |input, cx| {
+                input.set_placeholder(placeholder, window, cx);
+            });
+            self.placeholder_language = self.language;
+        }
     }
 
     /// Stepping within the folder only changes the selection, not the rows.
@@ -140,17 +290,29 @@ impl BrowserPanel {
 }
 
 impl Render for BrowserPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_search_input(window, cx);
         let palette = self.palette;
         let count = self.entries.len();
         let empty_label = tr(
             self.language,
-            if self.favorites_only {
-                TextKey::FavoritesEmpty
+            if self.search_query.trim().is_empty() && self.extension_filter.is_none() {
+                if self.favorites_only {
+                    TextKey::FavoritesEmpty
+                } else {
+                    TextKey::FolderBrowserEmpty
+                }
             } else {
-                TextKey::FolderBrowserEmpty
+                TextKey::NoMatchingImages
             },
         );
+        let displayed_count = if count == self.total_entries {
+            count.to_string()
+        } else {
+            format!("{count}/{}", self.total_entries)
+        };
+        let filters_active =
+            !self.search_query.trim().is_empty() || self.extension_filter.is_some();
 
         div()
             .id("folder-browser")
@@ -196,8 +358,13 @@ impl Render for BrowserPanel {
                                 div()
                                     .text_xs()
                                     .text_color(rgb(palette.muted_text))
-                                    .child(format!("{count}")),
+                                    .child(displayed_count),
                             )
+                            .children(self.scanning.then(|| {
+                                Icon::new(IconName::RefreshCw)
+                                    .size(px(14.0))
+                                    .text_color(rgb(palette.accent))
+                            }))
                             .child(
                                 div()
                                     .id("browser-refresh")
@@ -229,6 +396,16 @@ impl Render for BrowserPanel {
                             ),
                     ),
             )
+            .children(self.scan_error.as_ref().map(|error| {
+                div()
+                    .px_3()
+                    .py_2()
+                    .border_b_1()
+                    .border_color(rgb(palette.border))
+                    .text_xs()
+                    .text_color(rgb(palette.error_text))
+                    .child(error.clone())
+            }))
             .child(self.render_controls(cx))
             .child(if self.entries.is_empty() {
                 div()
@@ -240,6 +417,33 @@ impl Render for BrowserPanel {
                     .text_sm()
                     .text_color(rgb(palette.muted_text))
                     .child(empty_label)
+                    .children(filters_active.then(|| {
+                        div()
+                            .id("browser-clear-empty-filters")
+                            .mt_3()
+                            .px_3()
+                            .py_1()
+                            .rounded_sm()
+                            .border_1()
+                            .border_color(rgb(palette.border))
+                            .cursor_pointer()
+                            .text_xs()
+                            .text_color(rgb(palette.text))
+                            .hover(move |style| style.bg(rgb(palette.button_hover)))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _, window, cx| {
+                                    cx.stop_propagation();
+                                    let parent = this.parent.clone();
+                                    window.defer(cx, move |_, cx| {
+                                        let _ = parent.update(cx, |app, cx| {
+                                            app.clear_browser_filters(cx);
+                                        });
+                                    });
+                                }),
+                            )
+                            .child(tr(self.language, TextKey::ClearFilters))
+                    }))
                     .into_any_element()
             } else {
                 let view = cx.entity();
@@ -281,13 +485,13 @@ mod tests {
         settings.favorite_paths.insert(PathBuf::from("photo.jpg"));
         let palette = Palette::dark(ThemeAccent::Rose);
 
-        let panel = BrowserPanel::new(&settings, palette);
+        let preferences = BrowserPreferences::from_settings(&settings, palette);
 
-        assert_eq!(panel.language, Language::Chinese);
-        assert_eq!(panel.sort, ImageSort::Modified);
-        assert_eq!(panel.direction, SortDirection::Descending);
-        assert!(panel.favorites_only);
-        assert_eq!(panel.favorites, vec![PathBuf::from("photo.jpg")]);
-        assert_eq!(panel.palette.accent, palette.accent);
+        assert_eq!(preferences.language, Language::Chinese);
+        assert_eq!(preferences.sort, ImageSort::Modified);
+        assert_eq!(preferences.direction, SortDirection::Descending);
+        assert!(preferences.favorites_only);
+        assert_eq!(preferences.favorites, vec![PathBuf::from("photo.jpg")]);
+        assert_eq!(preferences.palette.accent, palette.accent);
     }
 }

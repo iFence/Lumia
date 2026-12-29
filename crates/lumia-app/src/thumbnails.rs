@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use gpui_kit::RenderImage;
 use image::{Frame, RgbaImage};
+use lumia_core::DecodeCancellation;
 
 const THUMBNAIL_EDGE: u32 = 96;
 const MAX_SOURCE_PIXELS: u64 = 120_000_000;
@@ -20,6 +21,7 @@ pub(crate) enum ThumbnailState {
 struct CacheEntry {
     state: ThumbnailState,
     last_used: u64,
+    cancellation: Option<DecodeCancellation>,
 }
 
 #[derive(Default)]
@@ -37,9 +39,9 @@ impl ThumbnailCache {
         Some(&entry.state)
     }
 
-    pub(crate) fn begin_load(&mut self, path: &Path) -> bool {
+    pub(crate) fn begin_load(&mut self, path: &Path) -> Option<DecodeCancellation> {
         if self.entries.contains_key(path) {
-            return false;
+            return None;
         }
         // Completion notifies the panel. Let the next render request the
         // remaining visible rows instead of queuing a whole folder of decodes.
@@ -51,17 +53,19 @@ impl ThumbnailCache {
             .count()
             == MAX_IN_FLIGHT
         {
-            return false;
+            return None;
         }
+        let cancellation = DecodeCancellation::default();
         self.clock = self.clock.wrapping_add(1);
         self.entries.insert(
             path.to_path_buf(),
             CacheEntry {
                 state: ThumbnailState::Loading,
                 last_used: self.clock,
+                cancellation: Some(cancellation.clone()),
             },
         );
-        true
+        Some(cancellation)
     }
 
     pub(crate) fn finish(
@@ -74,6 +78,7 @@ impl ThumbnailCache {
         };
         self.clock = self.clock.wrapping_add(1);
         entry.last_used = self.clock;
+        entry.cancellation = None;
         entry.state = image
             .map(ThumbnailState::Ready)
             .unwrap_or(ThumbnailState::Failed);
@@ -93,6 +98,30 @@ impl ThumbnailCache {
                 break;
             };
             if let Some(entry) = self.entries.remove(&path) {
+                if let ThumbnailState::Ready(image) = entry.state {
+                    dropped.push(image);
+                }
+            }
+        }
+        dropped
+    }
+
+    /// Drop work and cached bitmaps from other folders. Running decoders that
+    /// cannot be interrupted are cancelled at their next cooperative check,
+    /// and their late results are rejected because the cache entry is gone.
+    pub(crate) fn retain_directory(&mut self, directory: Option<&Path>) -> Vec<Arc<RenderImage>> {
+        let mut removed_paths = Vec::new();
+        for path in self.entries.keys() {
+            if path.parent() != directory {
+                removed_paths.push(path.clone());
+            }
+        }
+        let mut dropped = Vec::new();
+        for path in removed_paths {
+            if let Some(entry) = self.entries.remove(&path) {
+                if let Some(cancellation) = entry.cancellation {
+                    cancellation.cancel();
+                }
                 if let ThumbnailState::Ready(image) = entry.state {
                     dropped.push(image);
                 }
@@ -186,8 +215,8 @@ mod tests {
     fn cache_deduplicates_in_flight_thumbnail_loads() {
         let mut cache = ThumbnailCache::default();
         let path = Path::new("photo.jpg");
-        assert!(cache.begin_load(path));
-        assert!(!cache.begin_load(path));
+        assert!(cache.begin_load(path).is_some());
+        assert!(cache.begin_load(path).is_none());
         assert!(matches!(cache.state(path), Some(ThumbnailState::Loading)));
         assert!(cache.finish(path, None).is_empty());
         assert!(matches!(cache.state(path), Some(ThumbnailState::Failed)));
@@ -196,11 +225,25 @@ mod tests {
     #[test]
     fn visible_rows_retry_after_a_thumbnail_slot_opens() {
         let mut cache = ThumbnailCache::default();
-        assert!(cache.begin_load(Path::new("one.jpg")));
-        assert!(cache.begin_load(Path::new("two.jpg")));
-        assert!(!cache.begin_load(Path::new("three.jpg")));
+        assert!(cache.begin_load(Path::new("one.jpg")).is_some());
+        assert!(cache.begin_load(Path::new("two.jpg")).is_some());
+        assert!(cache.begin_load(Path::new("three.jpg")).is_none());
         cache.finish(Path::new("one.jpg"), None);
-        assert!(cache.begin_load(Path::new("three.jpg")));
+        assert!(cache.begin_load(Path::new("three.jpg")).is_some());
+    }
+
+    #[test]
+    fn changing_folders_cancels_and_forgets_old_thumbnail_work() {
+        let mut cache = ThumbnailCache::default();
+        let old = cache.begin_load(Path::new("/old/photo.jpg")).unwrap();
+        let kept = cache.begin_load(Path::new("/new/photo.jpg")).unwrap();
+
+        cache.retain_directory(Some(Path::new("/new")));
+
+        assert!(old.is_cancelled());
+        assert!(!kept.is_cancelled());
+        assert!(cache.state(Path::new("/old/photo.jpg")).is_none());
+        assert!(cache.state(Path::new("/new/photo.jpg")).is_some());
     }
 
     #[test]

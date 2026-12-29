@@ -44,6 +44,20 @@ impl LumiaApp {
                 ShortcutId::PreviousImage,
                 TextKey::ShortcutPreviousImageLabel,
             ),
+            (
+                ShortcutId::PreviousFolder,
+                TextKey::ShortcutPreviousFolderLabel,
+            ),
+            (ShortcutId::NextFolder, TextKey::ShortcutNextFolderLabel),
+            (
+                ShortcutId::ToggleFavorite,
+                TextKey::ShortcutToggleFavoriteLabel,
+            ),
+            (ShortcutId::DeleteImage, TextKey::ShortcutDeleteImageLabel),
+            (
+                ShortcutId::FocusBrowserSearch,
+                TextKey::ShortcutFocusBrowserSearchLabel,
+            ),
             (ShortcutId::OpenSettings, TextKey::ShortcutOpenSettingsLabel),
             (ShortcutId::About, TextKey::ShortcutAboutLabel),
             (ShortcutId::Quit, TextKey::ShortcutQuitLabel),

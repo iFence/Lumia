@@ -7,7 +7,7 @@ use lumia_core::{DecodeCancellation, FolderNavigation, ImageDocument};
 
 use crate::app::LumiaApp;
 use crate::image_decode_policy::{
-    should_use_large_image_decode, should_use_progressive_static_decode,
+    is_heif_path, is_svg_path, should_use_large_image_decode, should_use_progressive_static_decode,
 };
 use crate::large_image::large_image_cache_dir;
 use crate::load_state::PreparedImage;
@@ -20,9 +20,43 @@ impl LumiaApp {
     pub(crate) fn load_image(
         &mut self,
         path: PathBuf,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) {
+        self.load_image_internal(path, true, window, cx);
+    }
+
+    pub(crate) fn load_image_from_history(
+        &mut self,
+        path: PathBuf,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) {
+        self.load_image_internal(path, false, window, cx);
+    }
+
+    fn load_image_internal(
+        &mut self,
+        path: PathBuf,
+        record_history: bool,
         mut window: Option<&mut Window>,
         cx: &mut Context<Self>,
     ) {
+        self.browser_state.cancel_last_folder_open();
+        let folder = path.parent().map(Path::to_path_buf);
+        let folder_changed = self.browser_state.set_folder(folder.clone());
+        if folder_changed {
+            self.browser_state.cancel_scan();
+            self.browser_catalog = FolderNavigation::default();
+            self.navigation = FolderNavigation::default();
+            if self.settings.last_folder != folder {
+                self.settings.last_folder = folder;
+                let _ = crate::persistence::save_settings(&self.settings);
+            }
+        }
+        if record_history {
+            self.browser_state.history.record(path.clone());
+        }
         self.close_plugin_session(cx);
         self.close_edit_session(false, cx);
         let generation = self.loads.begin_current_load();
@@ -47,6 +81,9 @@ impl LumiaApp {
         self.browser.update(cx, |panel, cx| {
             panel.set_current_path(Some(path.clone()), cx);
         });
+        if let Some(window) = window.as_deref_mut() {
+            self.focus_viewer(window, cx);
+        }
         let Some(cancellation) = self.loads.begin_decode(generation) else {
             return;
         };
@@ -111,6 +148,7 @@ impl LumiaApp {
         let probe_path = path.clone();
         let exif_path = path.clone();
         let catalog_path = path.clone();
+        let scan_generation = needs_catalog_scan.then(|| self.begin_folder_scan(cx));
         cx.spawn(async move |this, cx| {
             let probe_task = cx
                 .background_executor()
@@ -135,6 +173,10 @@ impl LumiaApp {
                         Ok(probe) => probe,
                         Err(error) => {
                             this.loads.finish_decode(generation);
+                            if scan_generation.is_some() {
+                                this.browser_state.cancel_scan();
+                                this.sync_browser_panel(cx);
+                            }
                             this.clear_displayed_images();
                             this.release_retired_images(None, cx);
                             this.ui.error_message =
@@ -143,7 +185,7 @@ impl LumiaApp {
                             return false;
                         }
                     };
-                    let needs_heif_decode = is_heif(&path);
+                    let needs_heif_decode = is_heif_path(&path);
                     let needs_professional_decode = is_professional_path(&path);
                     let animation = probe.animation;
                     let needs_large_image_decode =
@@ -223,7 +265,7 @@ impl LumiaApp {
                             cancellation.clone(),
                             cx,
                         );
-                    } else if is_svg(&path) {
+                    } else if is_svg_path(&path) {
                         this.loads.finish_decode(generation);
                         // SVG is rendered directly from its path, so retire any
                         // raster image left over from the previous document.
@@ -252,7 +294,7 @@ impl LumiaApp {
                         this.install_exif_metadata(generation, &metadata_path, exif, cx);
                     });
                 };
-                let catalog = match catalog_task {
+                let mut catalog = match catalog_task {
                     Some(catalog_task) => {
                         let (_, catalog) = futures::join!(exif_update, catalog_task);
                         Some(catalog)
@@ -262,14 +304,14 @@ impl LumiaApp {
                         None
                     }
                 };
-                let Some(catalog) = catalog else {
-                    return;
-                };
                 let _ = this.update(cx, |this, cx| {
                     if this.loads.is_current(generation)
                         && this.image_path() == Some(path.as_path())
                     {
-                        this.apply_navigation_catalog(catalog.unwrap_or_default(), cx);
+                        if let (Some(generation), Some(result)) = (scan_generation, catalog.take())
+                        {
+                            this.finish_folder_scan(generation, result, cx);
+                        }
                         this.schedule_adjacent_preloads(cx);
                         cx.notify();
                     }
@@ -280,6 +322,7 @@ impl LumiaApp {
     }
 
     fn start_navigation_scan(&mut self, path: PathBuf, generation: u64, cx: &mut Context<Self>) {
+        let scan_generation = self.begin_folder_scan(cx);
         cx.spawn(async move |this, cx| {
             let scan_path = path.clone();
             let catalog = cx
@@ -288,7 +331,7 @@ impl LumiaApp {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if this.loads.is_current(generation) && this.image_path() == Some(path.as_path()) {
-                    this.apply_navigation_catalog(catalog.unwrap_or_default(), cx);
+                    this.finish_folder_scan(scan_generation, catalog, cx);
                     this.schedule_adjacent_preloads(cx);
                     cx.notify();
                 }
@@ -432,31 +475,5 @@ impl LumiaApp {
             });
         })
         .detach();
-    }
-}
-
-fn is_heif(path: &Path) -> bool {
-    path.extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| {
-            extension.eq_ignore_ascii_case("heic") || extension.eq_ignore_ascii_case("heif")
-        })
-}
-
-fn is_svg(path: &Path) -> bool {
-    path.extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("svg"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn svg_paths_bypass_raster_decode_case_insensitively() {
-        assert!(is_svg(Path::new("vector.svg")));
-        assert!(is_svg(Path::new("vector.SVG")));
-        assert!(!is_svg(Path::new("vector.png")));
     }
 }

@@ -6,10 +6,11 @@ use lumia_core::{FitMode, ViewportState};
 use crate::app::LumiaApp;
 use crate::i18n::{tr, TextKey};
 use crate::load_state::PreparedImage;
-use crate::{NextImage, PreviousImage};
 use crate::{
-    APP_TITLE, BROWSER_PANEL_WIDTH, EDIT_PANEL_WIDTH, PLUGIN_PANEL_WIDTH, STATUS_BAR_HEIGHT,
+    DeleteImage, APP_TITLE, BROWSER_PANEL_WIDTH, EDIT_PANEL_WIDTH, PLUGIN_PANEL_WIDTH,
+    STATUS_BAR_HEIGHT,
 };
+use crate::{NextImage, PreviousImage};
 
 impl LumiaApp {
     pub(crate) fn current_image_index(&self) -> Option<usize> {
@@ -189,10 +190,23 @@ impl LumiaApp {
         cx.notify();
     }
 
+    pub(crate) fn delete_current_image_action(
+        &mut self,
+        _: &DeleteImage,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_viewer_blocked() || self.comparison_active() {
+            return;
+        }
+        self.delete_current_image(window, cx);
+    }
+
     fn clear_current_image(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_plugin_session(cx);
         self.close_edit_session(false, cx);
         self.cancel_preview_preloads();
+        self.browser_state.cancel_scan();
         self.annotations.reset();
         self.large_image.reset();
         let retired_tiles = self.large_image.drain_retired_tiles().collect::<Vec<_>>();
@@ -210,6 +224,7 @@ impl LumiaApp {
         self.ui.context_menu_position = None;
         self.ui.last_mouse_position = None;
         self.ui.show_image_info = false;
+        self.sync_browser_panel(cx);
         self.sync_window_title(window);
         cx.notify();
     }

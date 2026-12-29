@@ -65,7 +65,15 @@ impl FolderNavigation {
         let Some(parent) = current_path.parent() else {
             return Ok(Self::default());
         };
-        let entries = std::fs::read_dir(parent)?
+        Self::scan_directory(parent, sort, direction)
+    }
+
+    pub fn scan_directory(
+        directory: &Path,
+        sort: ImageSort,
+        direction: SortDirection,
+    ) -> io::Result<Self> {
+        let entries = std::fs::read_dir(directory)?
             .filter_map(|entry| entry.ok().map(|entry| entry.path()))
             .filter(|path| {
                 path.extension()
@@ -82,6 +90,55 @@ impl FolderNavigation {
             })
             .collect::<Vec<_>>();
         Ok(Self::from_entries(entries).sorted_by(sort, direction))
+    }
+
+    /// Keep entries whose file name contains the query and, when supplied,
+    /// whose extension matches the selected type. Matching is
+    /// case-insensitive and the query is trimmed at both ends.
+    pub fn filtered(&self, query: &str, extension: Option<&str>) -> Self {
+        let needle = query.trim().to_lowercase();
+        let extension = extension
+            .map(|extension| extension.trim_start_matches('.').to_ascii_lowercase())
+            .filter(|extension| !extension.is_empty());
+        let entries = self
+            .entries
+            .iter()
+            .filter(|entry| {
+                let name = entry
+                    .path
+                    .file_name()
+                    .map_or_else(String::new, |name| name.to_string_lossy().to_lowercase());
+                let query_matches = needle.is_empty() || name.contains(&needle);
+                let extension_matches = extension.as_ref().is_none_or(|selected| {
+                    entry
+                        .path
+                        .extension()
+                        .and_then(|extension| extension.to_str())
+                        .is_some_and(|actual| actual.eq_ignore_ascii_case(selected))
+                });
+                query_matches && extension_matches
+            })
+            .cloned()
+            .collect();
+        Self::from_entries(entries)
+    }
+
+    /// Lower-case extensions present in the catalog, in stable display order.
+    pub fn available_extensions(&self) -> Vec<String> {
+        let mut extensions = self
+            .entries
+            .iter()
+            .filter_map(|entry| {
+                entry
+                    .path
+                    .extension()
+                    .and_then(|extension| extension.to_str())
+            })
+            .map(str::to_ascii_lowercase)
+            .collect::<Vec<_>>();
+        extensions.sort();
+        extensions.dedup();
+        extensions
     }
 
     pub fn sorted_by(&self, sort: ImageSort, direction: SortDirection) -> Self {
@@ -320,5 +377,32 @@ mod tests {
         assert_eq!(names, ["a.jpg", "c.png"]);
 
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn filtering_matches_names_and_extensions_case_insensitively() {
+        let directory = temp_dir();
+        std::fs::create_dir(&directory).unwrap();
+        for name in ["Holiday.JPG", "holiday-2.png", "portrait.webp"] {
+            std::fs::write(directory.join(name), [1]).unwrap();
+        }
+        let current = directory.join("portrait.webp");
+        let navigation = FolderNavigation::scan(&current).unwrap();
+
+        let by_name = navigation.filtered("  HOLIDAY ", None);
+        assert_eq!(
+            by_name
+                .paths()
+                .iter()
+                .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+                .collect::<Vec<_>>(),
+            ["Holiday.JPG", "holiday-2.png"]
+        );
+
+        let by_type = navigation.filtered("", Some("JPG"));
+        assert_eq!(by_type.len(), 1);
+        assert_eq!(navigation.available_extensions(), ["jpg", "png", "webp"]);
+
+        std::fs::remove_dir_all(directory).unwrap();
     }
 }

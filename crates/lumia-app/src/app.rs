@@ -7,6 +7,7 @@ use gpui_kit::{
 use lumia_core::{AnnotationDocument, AppSettings, FolderNavigation, SettingsGroup, ViewerSession};
 
 use crate::browser_panel::BrowserPanel;
+use crate::browser_state::BrowserState;
 use crate::community_plugins::CommunityPluginsState;
 use crate::editing::EditState;
 use crate::large_image::LargeImageSession;
@@ -18,6 +19,7 @@ use crate::plugin_management::PluginManagementState;
 use crate::plugin_state::PluginUiState;
 use crate::preview_cache::{PreviewCache, PreviewPreloadState};
 use crate::slideshow::SlideshowState;
+use crate::startup_benchmark::StartupBenchmark;
 use crate::ui_state::UiState;
 use crate::APP_TITLE;
 
@@ -27,11 +29,13 @@ pub(crate) struct LumiaApp {
     pub(crate) viewer: ViewerSession,
     pub(crate) navigation: FolderNavigation,
     pub(crate) browser_catalog: FolderNavigation,
+    pub(crate) browser_state: BrowserState,
     pub(crate) browser: Entity<BrowserPanel>,
     pub(crate) loads: ImageLoadState,
     pub(crate) preview_cache: PreviewCache,
     pub(crate) preview_preloads: PreviewPreloadState,
     pub(crate) navigation_direction: i32,
+    pub(crate) startup_benchmark: Option<StartupBenchmark>,
     pub(crate) large_image: LargeImageSession<PreparedImage>,
     pub(crate) editing: EditState,
     pub(crate) slideshow: SlideshowState,
@@ -57,6 +61,7 @@ impl LumiaApp {
         window: &mut Window,
         cx: &mut Context<Self>,
         initial_path: Option<PathBuf>,
+        startup_started: Option<std::time::Instant>,
     ) -> Self {
         let focus_handle = cx.focus_handle();
         window.focus(&focus_handle, cx);
@@ -66,18 +71,20 @@ impl LumiaApp {
         crate::shell::apply_native_dark_theme();
         let plugins = PluginUiState::new();
         let plugin_management = PluginManagementState::from_registry(&plugins.registry);
-        let browser = cx.new(|_| BrowserPanel::new(&settings, component_palette));
+        let browser = cx.new(|cx| BrowserPanel::new(window, &settings, component_palette, cx));
         let mut app = Self {
             self_handle: WeakEntity::new_invalid(),
             focus_handle,
             viewer: ViewerSession::default(),
             navigation: FolderNavigation::default(),
             browser_catalog: FolderNavigation::default(),
+            browser_state: BrowserState::default(),
             browser,
             loads: ImageLoadState::default(),
             preview_cache: PreviewCache::default(),
             preview_preloads: PreviewPreloadState::default(),
             navigation_direction: 1,
+            startup_benchmark: startup_started.map(StartupBenchmark::new),
             large_image: LargeImageSession::default(),
             editing: EditState::default(),
             slideshow: SlideshowState::default(),
@@ -132,6 +139,10 @@ impl LumiaApp {
 
     pub(crate) fn is_viewer_blocked(&self) -> bool {
         self.ui.show_settings_panel || self.editing.mode.is_some()
+    }
+
+    pub(crate) fn focus_viewer(&self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus_handle, cx);
     }
 }
 

@@ -4,8 +4,10 @@ use gpui_kit::{Context, Window};
 use lumia_core::{FolderNavigation, ImageSort, SortDirection};
 
 use crate::app::LumiaApp;
+use crate::browser_panel::BrowserSnapshot;
+use crate::i18n::{tr, TextKey};
 use crate::palette::Palette;
-use crate::BROWSER_PANEL_WIDTH;
+use crate::{FocusBrowserSearch, NextFolder, PreviousFolder, ToggleFavorite, BROWSER_PANEL_WIDTH};
 
 /// Thin left-edge target that reveals an unpinned folder browser.
 const BROWSER_HOVER_REVEAL_WIDTH: f32 = 12.0;
@@ -13,6 +15,53 @@ const BROWSER_HOVER_REVEAL_WIDTH: f32 = 12.0;
 const BROWSER_HOVER_HOLD_MARGIN: f32 = 16.0;
 
 impl LumiaApp {
+    pub(crate) fn previous_folder(
+        &mut self,
+        _: &PreviousFolder,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.is_viewer_blocked() {
+            self.navigate_folder_history(-1, window, cx);
+        }
+    }
+
+    pub(crate) fn next_folder(
+        &mut self,
+        _: &NextFolder,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.is_viewer_blocked() {
+            self.navigate_folder_history(1, window, cx);
+        }
+    }
+
+    pub(crate) fn toggle_current_favorite(
+        &mut self,
+        _: &ToggleFavorite,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_viewer_blocked() || self.comparison_active() {
+            return;
+        }
+        let Some(path) = self.image_path().map(Path::to_path_buf) else {
+            return;
+        };
+        self.toggle_favorite(path, cx);
+        self.focus_viewer(window, cx);
+    }
+
+    pub(crate) fn focus_browser_search_action(
+        &mut self,
+        _: &FocusBrowserSearch,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.focus_browser_search(window, cx);
+    }
+
     pub(crate) fn folder_browser_pinned(&self) -> bool {
         self.settings.show_folder_browser
     }
@@ -63,6 +112,7 @@ impl LumiaApp {
             return;
         };
         let expected_parent = current_path.parent().map(Path::to_path_buf);
+        let scan_generation = self.begin_folder_scan(cx);
         cx.spawn(async move |this, cx| {
             let scan_path = current_path;
             let catalog = cx
@@ -78,21 +128,40 @@ impl LumiaApp {
                 {
                     return;
                 }
-                this.apply_navigation_catalog(catalog.unwrap_or_default(), cx);
-                cx.notify();
+                this.finish_folder_scan(scan_generation, catalog, cx);
             });
         })
         .detach();
     }
 
-    pub(crate) fn apply_navigation_catalog(
+    pub(crate) fn begin_folder_scan(&mut self, cx: &mut Context<Self>) -> u64 {
+        let generation = self.browser_state.begin_scan();
+        self.sync_browser_panel(cx);
+        cx.notify();
+        generation
+    }
+
+    pub(crate) fn finish_folder_scan(
         &mut self,
-        catalog: FolderNavigation,
+        generation: u64,
+        result: std::io::Result<FolderNavigation>,
         cx: &mut Context<Self>,
     ) {
-        self.browser_catalog = catalog;
-        self.rebuild_navigation();
+        let error = result.as_ref().err().map(|error| {
+            format!(
+                "{}: {error}",
+                tr(self.settings.language, TextKey::FolderScanFailed)
+            )
+        });
+        if !self.browser_state.finish_scan(generation, error) {
+            return;
+        }
+        if let Ok(catalog) = result {
+            self.browser_catalog = catalog;
+            self.rebuild_navigation();
+        }
         self.sync_browser_panel(cx);
+        cx.notify();
     }
 
     pub(crate) fn rebuild_navigation(&mut self) {
@@ -100,35 +169,165 @@ impl LumiaApp {
             self.settings.browser_sort,
             self.settings.browser_sort_direction,
         );
+        let filtered = sorted.filtered(
+            &self.browser_state.query,
+            self.browser_state.extension_filter.as_deref(),
+        );
         self.navigation = if self.settings.browser_favorites_only {
-            sorted.retain_paths(|path| self.settings.favorite_paths.contains(path))
+            filtered.retain_paths(|path| self.settings.favorite_paths.contains(path))
         } else {
-            sorted
+            filtered
         };
     }
 
     pub(crate) fn sync_browser_panel(&mut self, cx: &mut Context<Self>) {
-        let entries = self.navigation.entries();
         let current_path = self.image_path().map(Path::to_path_buf);
-        let favorites = self.settings.favorite_paths.iter().cloned().collect();
+        let snapshot = BrowserSnapshot {
+            entries: self.navigation.entries().to_vec(),
+            total_entries: self.browser_catalog.len(),
+            current_path,
+            favorites: self.settings.favorite_paths.iter().cloned().collect(),
+            available_extensions: self.browser_catalog.available_extensions(),
+            query: self.browser_state.query.clone(),
+            extension_filter: self.browser_state.extension_filter.clone(),
+            sort: self.settings.browser_sort,
+            direction: self.settings.browser_sort_direction,
+            favorites_only: self.settings.browser_favorites_only,
+            can_go_back: self.browser_state.history.can_go_back(),
+            can_go_forward: self.browser_state.history.can_go_forward(),
+            scanning: self.browser_state.scanning,
+            scan_error: self.browser_state.scan_error.clone(),
+            language: self.settings.language,
+            palette: Palette::dark(self.settings.theme_accent),
+        };
+        self.browser.update(cx, |panel, cx| {
+            panel.set_snapshot(snapshot, cx);
+        });
+    }
+
+    pub(crate) fn set_browser_query(&mut self, query: String, cx: &mut Context<Self>) {
+        if self.browser_state.query == query {
+            return;
+        }
+        self.browser_state.query = query;
+        self.rebuild_navigation();
+        self.sync_browser_panel(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn set_browser_extension_filter(
+        &mut self,
+        extension: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let extension = extension
+            .map(|extension| extension.trim_start_matches('.').to_ascii_lowercase())
+            .filter(|extension| !extension.is_empty());
+        if self.browser_state.extension_filter == extension {
+            return;
+        }
+        self.browser_state.extension_filter = extension;
+        self.rebuild_navigation();
+        self.sync_browser_panel(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn clear_browser_filters(&mut self, cx: &mut Context<Self>) {
+        if !self.browser_state.clear_filters() {
+            return;
+        }
+        self.rebuild_navigation();
+        self.sync_browser_panel(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn navigate_folder_history(
+        &mut self,
+        step: i32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.comparison_active() {
+            return;
+        }
+        let target = if step < 0 {
+            self.browser_state.history.back()
+        } else {
+            self.browser_state.history.forward()
+        };
+        if let Some(path) = target {
+            self.load_image_from_history(path, Some(window), cx);
+        }
+    }
+
+    pub(crate) fn focus_browser_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.comparison_active() || self.is_viewer_blocked() {
+            return;
+        }
+        self.ui.folder_browser_hover_open = true;
+        self.sync_browser_panel(cx);
+        self.browser
+            .update(cx, |panel, cx| panel.focus_search(window, cx));
+        cx.notify();
+    }
+
+    pub(crate) fn reopen_last_folder(
+        &mut self,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(folder) = self
+            .settings
+            .last_folder
+            .clone()
+            .filter(|folder| folder.is_dir())
+        else {
+            return;
+        };
         let sort = self.settings.browser_sort;
         let direction = self.settings.browser_sort_direction;
-        let favorites_only = self.settings.browser_favorites_only;
-        let language = self.settings.language;
-        let palette = Palette::dark(self.settings.theme_accent);
-        self.browser.update(cx, |panel, cx| {
-            panel.set_snapshot(
-                entries,
-                current_path,
-                favorites,
-                sort,
-                direction,
-                favorites_only,
-                language,
-                palette,
-                cx,
-            );
-        });
+        let generation = self.browser_state.begin_last_folder_open();
+        let window_handle = window.map(|window| window.window_handle());
+        let focus_handle = self.focus_handle.clone();
+        cx.spawn(async move |this, cx| {
+            let scanned = cx
+                .background_executor()
+                .spawn(async move { FolderNavigation::scan_directory(&folder, sort, direction) })
+                .await;
+            let _ = this.update(cx, |this, cx| match scanned {
+                Ok(navigation) => {
+                    if !this.browser_state.is_current_last_folder_open(generation) {
+                        return;
+                    }
+                    if let Some(path) = navigation.entries().first() {
+                        if this.comparison_active() {
+                            this.close_comparison(cx);
+                        }
+                        this.load_image(path.path().to_path_buf(), None, cx);
+                        if let Some(window_handle) = window_handle {
+                            let _ = window_handle.update(cx, |_, window, cx| {
+                                window.focus(&focus_handle, cx);
+                            });
+                        }
+                    } else {
+                        this.ui.error_message =
+                            Some(tr(this.settings.language, TextKey::FolderBrowserEmpty).into());
+                        cx.notify();
+                    }
+                }
+                Err(error) => {
+                    if !this.browser_state.is_current_last_folder_open(generation) {
+                        return;
+                    }
+                    this.ui.error_message = Some(format!(
+                        "{}: {error}",
+                        tr(this.settings.language, TextKey::FolderScanFailed)
+                    ));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     pub(crate) fn toggle_favorite(&mut self, path: PathBuf, cx: &mut Context<Self>) {
@@ -184,6 +383,7 @@ impl LumiaApp {
     pub(crate) fn remove_from_navigation(&mut self, path: &Path, cx: &mut Context<Self>) {
         self.browser_catalog.remove(path);
         self.navigation.remove(path);
+        self.browser_state.history.remove(path);
         self.settings.favorite_paths.remove(path);
         let _ = crate::persistence::save_settings(&self.settings);
         self.sync_browser_panel(cx);

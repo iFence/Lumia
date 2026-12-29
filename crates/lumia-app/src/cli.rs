@@ -12,6 +12,10 @@ pub(crate) enum CliCommand {
     UnregisterContextMenu,
     /// Verify a signed plugin package without installing it.
     VerifyPluginPackage(PathBuf),
+    /// Run the headless viewer pipeline benchmark against a folder.
+    BenchmarkImages(PathBuf),
+    /// Open one image, report first-image layout time, and exit.
+    BenchmarkStartup(PathBuf),
     /// Refresh only legacy Program Files file-association paths after migration.
     #[cfg(target_os = "windows")]
     RepairFileAssociations,
@@ -39,6 +43,12 @@ fn parse_args(mut args: impl Iterator<Item = OsString>) -> CliCommand {
         Some(arg) if arg == "--unregister-context-menu" => CliCommand::UnregisterContextMenu,
         Some(arg) if arg == "--verify-plugin-package" => {
             CliCommand::VerifyPluginPackage(args.next().map(PathBuf::from).unwrap_or_default())
+        }
+        Some(arg) if arg == "--benchmark-images" => {
+            CliCommand::BenchmarkImages(args.next().map(PathBuf::from).unwrap_or_default())
+        }
+        Some(arg) if arg == "--benchmark-startup" => {
+            CliCommand::BenchmarkStartup(args.next().map(PathBuf::from).unwrap_or_default())
         }
         #[cfg(target_os = "windows")]
         Some(arg) if arg == "--repair-file-associations" => CliCommand::RepairFileAssociations,
@@ -77,6 +87,22 @@ mod tests {
         assert_eq!(
             command(&["--verify-plugin-package", "annotation.lumiaplugin"]),
             CliCommand::VerifyPluginPackage("annotation.lumiaplugin".into())
+        );
+    }
+
+    #[test]
+    fn parses_headless_image_benchmark_command() {
+        assert_eq!(
+            command(&["--benchmark-images", r"C:\Pictures\Samples"]),
+            CliCommand::BenchmarkImages(r"C:\Pictures\Samples".into())
+        );
+    }
+
+    #[test]
+    fn parses_gui_startup_benchmark_command() {
+        assert_eq!(
+            command(&["--benchmark-startup", r"C:\Pictures\photo.jpg"]),
+            CliCommand::BenchmarkStartup(r"C:\Pictures\photo.jpg".into())
         );
     }
 

@@ -48,6 +48,11 @@ pub(crate) fn shortcut_record_button_id(shortcut_id: ShortcutId) -> &'static str
         ShortcutId::OpenSettings => "shortcut-record-open-settings",
         ShortcutId::About => "shortcut-record-about",
         ShortcutId::Quit => "shortcut-record-quit",
+        ShortcutId::PreviousFolder => "shortcut-record-previous-folder",
+        ShortcutId::NextFolder => "shortcut-record-next-folder",
+        ShortcutId::ToggleFavorite => "shortcut-record-toggle-favorite",
+        ShortcutId::DeleteImage => "shortcut-record-delete-image",
+        ShortcutId::FocusBrowserSearch => "shortcut-record-focus-browser-search",
     }
 }
 
@@ -66,6 +71,11 @@ pub(crate) fn shortcut_reset_button_id(shortcut_id: ShortcutId) -> &'static str 
         ShortcutId::OpenSettings => "shortcut-reset-open-settings",
         ShortcutId::About => "shortcut-reset-about",
         ShortcutId::Quit => "shortcut-reset-quit",
+        ShortcutId::PreviousFolder => "shortcut-reset-previous-folder",
+        ShortcutId::NextFolder => "shortcut-reset-next-folder",
+        ShortcutId::ToggleFavorite => "shortcut-reset-toggle-favorite",
+        ShortcutId::DeleteImage => "shortcut-reset-delete-image",
+        ShortcutId::FocusBrowserSearch => "shortcut-reset-focus-browser-search",
     }
 }
 
